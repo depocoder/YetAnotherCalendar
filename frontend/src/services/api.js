@@ -454,6 +454,9 @@ export async function getModeusProfiles() {
 // переходов по ссылкам: по нему считается разбивка по курсам.
 export async function saveLinkToEvent(lessonId, url, course) {
     try {
+        const tutorToken = getTutorTokenFromLocalStorage();
+        if (!tutorToken) return { status: 401 };
+
         const requestBody = {
             lessonId: lessonId,
             url: url,
@@ -462,7 +465,8 @@ export async function saveLinkToEvent(lessonId, url, course) {
 
         return await axios.post(`${BACKEND_URL}/api/mts/link`, requestBody, {
             headers: {
-                'Content-Type': 'application/json'
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${tutorToken}`
             }
         });
     } catch (e) {

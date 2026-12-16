@@ -17,7 +17,8 @@ router = APIRouter()
 @router.post("/link", summary='save link to webinar')
 async def add_link(
         body: MtsLinkBody,
-        redis: ConnectionPool = Depends(get_redis_pool),
+        redis: Annotated[ConnectionPool, Depends(get_redis_pool)],
+        _: Annotated[None, Depends(verify_tutor_token)],
 ) -> JSONResponse:
     await integration.save_link(redis, body.lesson_id, str(body.url), body.course)
     return JSONResponse(content={"status": "ok"})

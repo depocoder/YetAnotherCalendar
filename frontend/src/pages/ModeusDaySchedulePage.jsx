@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { getDayEvents, getModeusProfiles, saveLinkToEvent, getTutorTokenFromLocalStorage, getMtsLinks, getWeeklyUsersCount, getLinkRedirectMetrics } from '../services/api';
 import Loader from "../elements/Loader";
@@ -14,6 +15,12 @@ import { debug } from '../utils/debug';
 const formatCount = (value) => (value ?? 0).toLocaleString('ru-RU');
 
 const ModeusDaySchedulePage = () => {
+    const navigate = useNavigate();
+    const requestTutorLogin = useCallback((message) => {
+        localStorage.removeItem('tutorToken');
+        toast.error(message);
+        navigate('/admin/login', { replace: true });
+    }, [navigate]);
     const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
     const [selectedYear, setSelectedYear] = useState(() => {
         try {
@@ -81,8 +88,7 @@ const ModeusDaySchedulePage = () => {
         debug.log('Проверка токена преподавателя:', !!tutorToken);
         
         if (!tutorToken) {
-            toast.error("Отсутствует токен авторизации. Войдите в систему.");
-            debug.error('Токен преподавателя не найден в localStorage');
+            requestTutorLogin('Войдите как преподаватель.');
             return;
         }
 
@@ -95,6 +101,7 @@ const ModeusDaySchedulePage = () => {
                 specialtyCode
             );
 
+            // 401/403 может прийти от Modeus при отказе служебной учётной записи.
             if (response?.status === 200 && Array.isArray(response.data)) {
                 // Сортируем по времени
                 const sortedEvents = [...response.data].sort((a, b) => {
@@ -150,7 +157,7 @@ const ModeusDaySchedulePage = () => {
         } finally {
             setLoading(false);
         }
-    }, [selectedDate, selectedYear, profileName, specialtyCode]);
+    }, [selectedDate, selectedYear, profileName, specialtyCode, requestTutorLogin]);
 
     useEffect(() => {
         fetchEvents();
@@ -291,6 +298,10 @@ const ModeusDaySchedulePage = () => {
                 // разбивка переходов, сам редирект знает только id занятия.
                 const course = events.find(e => e.id === eventId)?.course_name;
                 const response = await saveLinkToEvent(eventId, url, course);
+                if (response?.status === 401 || response?.status === 403) {
+                    requestTutorLogin(`Доступ прерван. Сохранено ${successCount} из ${linksToSave.length} ссылок. Войдите как преподаватель ещё раз.`);
+                    return;
+                }
                 if (response?.status === 200) {
                     successCount++;
                 } else {

@@ -11,6 +11,10 @@ from yet_another_calendar.web.api.auth import utils as auth_utils
 from yet_another_calendar.web.api.mts import integration
 
 
+def tutor_headers() -> dict[str, str]:
+    return {"Authorization": f"Bearer {auth_utils.create_access_token()}"}
+
+
 class TestMtsIntegrationHelpers:
     """Tests for helper functions in integration.py."""
 
@@ -112,6 +116,33 @@ class TestMtsIntegration:
 class TestMtsViews:
     """Tests for the API endpoints in `views.py`."""
 
+    async def test_anonymous_cannot_add_link(self, client: AsyncClient, fake_redis_pool: ConnectionPool) -> None:
+        lesson_id = uuid.uuid4()
+        payload = {"lessonId": str(lesson_id), "url": "https://webinar.test/room"}
+
+        response = await client.post("/api/mts/link", json=payload)
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert await integration.get_links(fake_redis_pool, [lesson_id]) == {}
+
+    async def test_student_cannot_replace_tutor_link(self, client: AsyncClient) -> None:
+        lesson_id = str(uuid.uuid4())
+        payload = {"lessonId": lesson_id, "url": "https://webinar.test/original"}
+        saved = await client.post("/api/mts/link", json=payload, headers=tutor_headers())
+        assert saved.status_code == status.HTTP_200_OK
+
+        response = await client.post(
+            "/api/mts/link",
+            json={"lessonId": lesson_id, "url": "https://webinar.test/replacement"},
+            headers={"Authorization": f"Bearer {auth_utils.create_calendar_token('student')}"},
+        )
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+        links = await client.post("/api/mts/links", json={"lessonIds": [lesson_id]})
+        assert links.json()["links"] == {lesson_id: payload["url"]}
+        redirect = await client.get(f"/api/mts/{lesson_id}", follow_redirects=False)
+        assert redirect.status_code == status.HTTP_307_TEMPORARY_REDIRECT
+        assert redirect.headers["location"] == payload["url"]
+
     async def test_add_link_success(self, client: AsyncClient, fake_redis_pool: ConnectionPool) -> None:
         """
         Tests the successful creation of a webinar link via the POST /link endpoint.
@@ -120,7 +151,7 @@ class TestMtsViews:
         url = "https://my.webinar.com/room/12345"
         payload = {"lessonId": str(lesson_id), "url": url}
 
-        response = await client.post("/api/mts/link", json=payload)
+        response = await client.post("/api/mts/link", json=payload, headers=tutor_headers())
 
         assert response.status_code == status.HTTP_200_OK
         assert response.json() == {"status": "ok"}
@@ -149,7 +180,7 @@ class TestMtsViews:
         """
         Tests that the POST /link endpoint returns 422 for invalid payloads.
         """
-        response = await client.post("/api/mts/link", json=payload)
+        response = await client.post("/api/mts/link", json=payload, headers=tutor_headers())
 
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
         error_details = response.json()["detail"]
@@ -330,7 +361,8 @@ class TestMtsRedirectMetrics:
         """Following a link is counted, with the course it was saved with."""
         lesson_id = uuid.uuid4()
         payload = {"lessonId": str(lesson_id), "url": "https://webinar.test/room", "course": "Базы данных"}
-        assert (await client.post("/api/mts/link", json=payload)).status_code == status.HTTP_200_OK
+        saved = await client.post("/api/mts/link", json=payload, headers=tutor_headers())
+        assert saved.status_code == status.HTTP_200_OK
 
         response = await client.get(f"/api/mts/{lesson_id}", follow_redirects=False)
 
@@ -353,10 +385,7 @@ class TestMtsRedirectMetrics:
         await integration.save_link(fake_redis_pool, lesson_id, "https://webinar.test/room", "Базы данных")
         await integration.count_redirect(fake_redis_pool, lesson_id)
 
-        response = await client.get(
-            "/api/mts/metrics/",
-            headers={"Authorization": f"Bearer {auth_utils.create_access_token()}"},
-        )
+        response = await client.get("/api/mts/metrics/", headers=tutor_headers())
 
         assert response.status_code == status.HTTP_200_OK, response.text
         assert response.json() == {
