@@ -489,8 +489,16 @@ export async function getMtsLinks(lessonIds) {
 // Состояние сервисов (Нетология / Модеус / LMS): анонимные счетчики
 // успешных и неудачных обращений за 15 минут, час и сутки.
 // Бросает при ошибке — индикатор сам решает, что показать.
-export async function getServicesHealth() {
-    const response = await axios.get(`${BACKEND_URL}/api/health/services/`);
+const servicesHealthUrl = (base) => `${base.replace(/\/+$/, '')}/api/health/services/`;
+
+export function servicesHealthSocketUrl(base = BACKEND_URL) {
+    const url = new URL(servicesHealthUrl(base) + 'ws', window.location.origin);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    return url.href;
+}
+
+export async function getServicesHealth(signal) {
+    const response = await axios.get(servicesHealthUrl(BACKEND_URL), { signal, timeout: 10000 });
     return response.data;
 }
 
