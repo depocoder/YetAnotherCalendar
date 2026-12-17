@@ -1,13 +1,12 @@
 import json
 import typing
-from unittest.mock import patch, AsyncMock, MagicMock
+from unittest.mock import patch, AsyncMock
 
 import httpx
 import pytest
 from fastapi import HTTPException
 from fastapi_cache import FastAPICache
 from fastapi_cache.backends.inmemory import InMemoryBackend
-from httpx import HTTPStatusError
 from pydantic import ValidationError
 
 from yet_another_calendar.settings import settings
@@ -78,25 +77,22 @@ async def test_get_auth_form_ok(modeus_client) -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.skip(reason="problems with mocking response.text")
-@typing.no_type_check
-async def test_login_bad_request() -> None:
-    # client = AsyncClient(http2=True, base_url=settings.modeus_base_url, transport=handlers.bad_request_transport)
+async def test_login_bad_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == settings.modeus_login_part:
+            return httpx.Response(200, json={"wso": {"clientId": "calendar", "loginUrl": "/login"}})
+        if request.url.path == "/login":
+            return httpx.Response(200, text='<form><input type="hidden" name="state" value="xyz"></form>')
+        assert request.method == "POST" and request.url == settings.modeus_continue_auth_url
+        assert request.content == b"state=xyz"
+        return httpx.Response(400, text="Invalid state")
 
-    mock_response = MagicMock()
-    mock_response.text = open(settings.test_parent_path / "fixtures/auth_form_ok.html").read()
-    mock_response.raise_for_status = MagicMock()
-    mock_response.status_code = 400
-
-    mock_session = AsyncMock()
-    mock_session.post.return_value = mock_response
-
-    valid_auth_form = integration.get_auth_form(mock_session, "Azamat", "Azamat_12345")
-
-    with patch("yet_another_calendar.web.api.modeus.integration.get_auth_form",
-               return_value=valid_auth_form):
-        with pytest.raises(HTTPStatusError):
-            await integration.login("Azamat", "Azamat_12345")
+    transport = httpx.MockTransport(handle)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", transport.handle_async_request)
+    with pytest.raises(httpx.HTTPStatusError) as error:
+        await integration.login("student", "password")
+    assert error.value.response.status_code == 400
+    assert error.value.response.text == "Invalid state"
 
 
 @pytest.mark.asyncio
