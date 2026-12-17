@@ -1,4 +1,5 @@
-import { getLmsGrades } from './api';
+import { getLmsGrades, isCacheOnlyView } from './api';
+import { gradeSession } from './gradeSession';
 
 /**
  * Баллы из журнала LMS для карточек заданий.
@@ -8,15 +9,16 @@ import { getLmsGrades } from './api';
  * course_id. Кэшируем только удачные ответы (в том числе пустой журнал закрытого
  * курса); ошибки и 401 не кэшируем — следующая карточка попробует снова.
  */
-const courses = new Map();
-
 export function fetchLmsCourseGrades(courseId, { force = false } = {}) {
+    if (isCacheOnlyView()) return Promise.resolve({ status: 0 });
+    const courses = gradeSession().lms;
     const key = String(courseId);
     if (!force && courses.has(key)) {
         return courses.get(key);
     }
     const promise = getLmsGrades(courseId).then((response) => {
-        if (response?.status !== 200) {
+        if (courses !== gradeSession().lms) return { status: 0 };
+        if (response?.status !== 200 && courses.get(key) === promise) {
             courses.delete(key);
         }
         return response;

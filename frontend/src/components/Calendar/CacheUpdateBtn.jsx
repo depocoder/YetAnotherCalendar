@@ -190,7 +190,7 @@ const CacheUpdateBtn = ({ date, onDataUpdate, cachedAt, failures, refreshRef, ca
             disabled={disabled}
             onClick={handleRefreshEvents}
             className={`cache-btn ${cacheUpdated === true ? 'updated' : ''} ${isPastWeek ? 'past-week' : ''}`}
-            title='Так как мы не храним логины и пароли, все расписание находится в кэше, а его рано или поздно надо обновлять для актуальности. Само расписание обновляется автоматически, но вы можете обновить его вручную, если вам это нужно.'
+            title='Проверить изменения в расписании сейчас, до следующего автоматического обновления.'
         >
             {cacheUpdated === 'loading' ? (
                 <InlineLoader />
