@@ -452,18 +452,13 @@ export async function getModeusProfiles() {
 // MTS API functions
 // course — название курса занятия. Нужно только для анонимной статистики
 // переходов по ссылкам: по нему считается разбивка по курсам.
-export async function saveLinkToEvent(lessonId, url, course) {
+const mtsLinkEndpoint = `${BACKEND_URL}/api/mts/link`;
+
+async function writeMtsLink(send) {
+    const tutorToken = getTutorTokenFromLocalStorage();
+    if (!tutorToken) return { status: 401 };
     try {
-        const tutorToken = getTutorTokenFromLocalStorage();
-        if (!tutorToken) return { status: 401 };
-
-        const requestBody = {
-            lessonId: lessonId,
-            url: url,
-            ...(course ? { course } : {})
-        };
-
-        return await axios.post(`${BACKEND_URL}/api/mts/link`, requestBody, {
+        return await send({
             headers: {
                 'Content-Type': 'application/json',
                 'Authorization': `Bearer ${tutorToken}`
@@ -472,6 +467,24 @@ export async function saveLinkToEvent(lessonId, url, course) {
     } catch (e) {
         return e.response;
     }
+}
+
+export function saveLinkToEvent(lessonId, url, course) {
+    return writeMtsLink(config => axios.post(mtsLinkEndpoint, {
+        lessonId, url, ...(course ? { course } : {})
+    }, config));
+}
+
+export function updateLinkToEvent(lessonId, url, course) {
+    const endpoint = `${mtsLinkEndpoint}/${encodeURIComponent(lessonId)}`;
+    // При отсутствии названия сохраняем привязку к курсу на сервере.
+    return writeMtsLink(config => course
+        ? axios.put(endpoint, { url, course }, config)
+        : axios.patch(endpoint, { url }, config));
+}
+
+export function deleteLinkFromEvent(lessonId) {
+    return writeMtsLink(config => axios.delete(`${mtsLinkEndpoint}/${encodeURIComponent(lessonId)}`, config));
 }
 
 export async function getMtsLinks(lessonIds) {

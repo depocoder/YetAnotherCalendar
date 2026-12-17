@@ -1,7 +1,10 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { getDayEvents, getModeusProfiles, saveLinkToEvent, getTutorTokenFromLocalStorage, getMtsLinks, getWeeklyUsersCount, getLinkRedirectMetrics } from '../services/api';
+import {
+    getDayEvents, getModeusProfiles, saveLinkToEvent, updateLinkToEvent, deleteLinkFromEvent,
+    getTutorTokenFromLocalStorage, getMtsLinks, getWeeklyUsersCount, getLinkRedirectMetrics
+} from '../services/api';
 import Loader from "../elements/Loader";
 import ExitBtn from "../components/Calendar/ExitBtn";
 
@@ -40,6 +43,9 @@ const ModeusDaySchedulePage = () => {
     const [linkInputs, setLinkInputs] = useState({});
     const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
     const [mtsUrls, setMtsUrls] = useState({});
+    const [linksUnavailable, setLinksUnavailable] = useState(false);
+    const [saving, setSaving] = useState(false);
+    const latestRequest = useRef(0);
     const [expandedGroups, setExpandedGroups] = useState({});
     const [showMessageModal, setShowMessageModal] = useState(false);
     const [generatedMessage, setGeneratedMessage] = useState('');
@@ -92,7 +98,11 @@ const ModeusDaySchedulePage = () => {
             return;
         }
 
+        const requestId = ++latestRequest.current;
         setLoading(true);
+        setLinksUnavailable(false);
+        setMtsUrls({});
+        setLinkInputs({});
         try {
             const response = await getDayEvents(
                 selectedDate,
@@ -101,6 +111,7 @@ const ModeusDaySchedulePage = () => {
                 specialtyCode
             );
 
+            if (requestId !== latestRequest.current) return;
             // 401/403 может прийти от Modeus при отказе служебной учётной записи.
             if (response?.status === 200 && Array.isArray(response.data)) {
                 // Сортируем по времени
@@ -110,35 +121,20 @@ const ModeusDaySchedulePage = () => {
                 });
                 setEvents(sortedEvents);
                 
-                // Инициализируем поля для ссылок (только для событий с ID)
-                const initialLinks = {};
-                const lessonIds = [];
-                sortedEvents.filter(event => event && event.id).forEach(event => {
-                    initialLinks[event.id] = '';
-                    lessonIds.push(event.id);
-                });
-                setLinkInputs(initialLinks);
-                
-                // Загружаем существующие MTS ссылки
-                if (lessonIds.length > 0) {
-                    try {
-                        const mtsResponse = await getMtsLinks(lessonIds);
-                        if (mtsResponse?.status === 200 && mtsResponse.data?.links) {
-                            setMtsUrls(mtsResponse.data.links);
-                            
-                            // Предзаполняем поля ввода существующими ссылками
-                            const updatedLinks = { ...initialLinks };
-                            Object.keys(mtsResponse.data.links).forEach(lessonId => {
-                                updatedLinks[lessonId] = mtsResponse.data.links[lessonId];
-                            });
-                            setLinkInputs(updatedLinks);
-                        }
-                    } catch (error) {
-                        debug.error('Error loading MTS URLs:', error);
-                        // Не показываем ошибку пользователю, так как это не критично
+                const lessonIds = sortedEvents.filter(event => event?.id && !event.is_lxp).map(event => event.id);
+                if (lessonIds.length) {
+                    const response = await getMtsLinks(lessonIds).catch(() => undefined);
+                    if (requestId !== latestRequest.current) return;
+                    if (response?.status !== 200 || !response.data?.links) {
+                        // Нельзя отличить новую ссылку от уже сохранённой.
+                        setLinksUnavailable(true);
+                        return;
                     }
+                    const links = Object.fromEntries(lessonIds.map(id => [id, response.data.links[id] || '']));
+                    setMtsUrls(links);
+                    setLinkInputs(links);
                 }
-                
+
                 debug.log("Загружено событий:", sortedEvents.length);
                 debug.log("Тип данных events:", typeof sortedEvents, sortedEvents);
             } else {
@@ -151,11 +147,12 @@ const ModeusDaySchedulePage = () => {
                 setEvents([]); // Устанавливаем пустой массив
             }
         } catch (error) {
+            if (requestId !== latestRequest.current) return;
             debug.error('Ошибка при получении событий:', error);
             toast.error("Ошибка при загрузке расписания. Проверьте токен Modeus.");
             setEvents([]); // Устанавливаем пустой массив при ошибке
         } finally {
-            setLoading(false);
+            if (requestId === latestRequest.current) setLoading(false);
         }
     }, [selectedDate, selectedYear, profileName, specialtyCode, requestTutorLogin]);
 
@@ -239,27 +236,10 @@ const ModeusDaySchedulePage = () => {
         }
     };
 
-    const handleLinkInputChange = (eventId, value) => {
-        setLinkInputs(prev => {
-            const updated = { ...prev, [eventId]: value };
-            
-            // Найдем группу этого события и синхронизируем ссылку для всех событий в группе
-            const event = events.find(e => e.id === eventId);
-            if (event?.cycle_realization?.code && event.cycle_realization.code !== 'unknown') {
-                const groupEvents = events.filter(e => 
-                    e?.cycle_realization?.code === event.cycle_realization.code && 
-                    e.cycle_realization.code !== 'unknown'
-                );
-                
-                if (groupEvents.length > 1) {
-                    groupEvents.forEach(groupEvent => {
-                        updated[groupEvent.id] = value;
-                    });
-                }
-            }
-            
-            return updated;
-        });
+    const changeLinks = (lessons, value) => {
+        setLinkInputs(prev => ({
+            ...prev, ...Object.fromEntries(lessons.map(lesson => [lesson.id, value]))
+        }));
     };
 
     const toggleGroupExpansion = (groupCode) => {
@@ -269,77 +249,127 @@ const ModeusDaySchedulePage = () => {
         }));
     };
 
-    const handleBulkSaveLinks = async () => {
-        const linksToSave = Object.entries(linkInputs).filter(([eventId, url]) => url.trim());
-        
-        if (linksToSave.length === 0) {
-            toast.error("Нет ссылок для сохранения");
-            return;
-        }
+    const pendingLinks = Object.entries(linkInputs)
+        .map(([id, url]) => [id, url.trim()])
+        .filter(([id, url]) => url && url !== (mtsUrls[id] || ''));
+    const canGenerate = autoGenerateMessage && Object.values(mtsUrls).some(Boolean);
 
-        // Проверяем все URL
-        for (const [eventId, url] of linksToSave) {
+    const commitLink = (id, url) => {
+        setMtsUrls(prev => ({ ...prev, [id]: url }));
+        setLinkInputs(prev => ({ ...prev, [id]: url }));
+    };
+
+    const saveLinks = async (entries, generate = false) => {
+        if (saving || linksUnavailable) return;
+        for (const [id, url] of entries) {
+            let valid = false;
             try {
-                new URL(url);
+                valid = ['http:', 'https:'].includes(new URL(url).protocol);
             } catch {
-                toast.error(`Некорректная ссылка для события: ${events.find(e => e.id === eventId)?.name || eventId}`);
+                // Относительный или неполный адрес.
+            }
+            if (!valid) {
+                const lesson = events.find(e => e.id === id);
+                toast.error(`Укажите ссылку с http:// или https:// для занятия «${lesson?.course_name || id}».`);
                 return;
             }
         }
 
+        const saved = { ...mtsUrls };
         let successCount = 0;
-        let errorCount = 0;
-
-        toast.info(`Сохраняем ${linksToSave.length} ссылок...`);
-
-        for (const [eventId, url] of linksToSave) {
-            try {
-                // Курс уходит вместе со ссылкой: по нему потом считается
-                // разбивка переходов, сам редирект знает только id занятия.
-                const course = events.find(e => e.id === eventId)?.course_name;
-                const response = await saveLinkToEvent(eventId, url, course);
+        setSaving(true);
+        try {
+            for (const [id, url] of entries) {
+                const course = events.find(e => e.id === id)?.course_name;
+                const write = mtsUrls[id] ? updateLinkToEvent : saveLinkToEvent;
+                const response = await write(id, url, course).catch(() => undefined);
                 if (response?.status === 401 || response?.status === 403) {
-                    requestTutorLogin(`Доступ прерван. Сохранено ${successCount} из ${linksToSave.length} ссылок. Войдите как преподаватель ещё раз.`);
+                    requestTutorLogin(`Доступ прерван. Сохранено ${successCount} из ${entries.length} ссылок. Войдите как преподаватель ещё раз.`);
                     return;
                 }
                 if (response?.status === 200) {
+                    saved[id] = response.data?.url || url;
+                    commitLink(id, saved[id]);
                     successCount++;
+                } else if (response?.status === 404) {
+                    toast.error(`Ссылка для «${course || id}» уже удалена. Обновите расписание.`);
                 } else {
-                    errorCount++;
+                    toast.error(`Не удалось сохранить ссылку для «${course || id}». Проверьте адрес и повторите попытку.`);
                 }
-            } catch (error) {
-                debug.error(`Ошибка при сохранении ссылки для события ${eventId}:`, error);
-                errorCount++;
             }
-        }
 
-        // Не очищаем ссылки после сохранения, чтобы пользователь мог генерировать сообщение повторно
-        // if (successCount > 0) {
-        //     setLinkInputs(prev => {
-        //         const newInputs = { ...prev };
-        //         for (const [eventId] of linksToSave) {
-        //             newInputs[eventId] = '';
-        //         }
-        //         return newInputs;
-        //     });
-        // }
-
-        // Показываем результат
-        if (successCount > 0 && errorCount === 0) {
-            toast.success(`✅ Все ссылки сохранены! (${successCount})`);
-            
-            // Generate and show message only if auto-generate is enabled
-            if (autoGenerateMessage) {
-                const message = generateScheduleMessage(events, linkInputs);
-                setGeneratedMessage(message);
+            if (successCount !== entries.length) return;
+            if (successCount) toast.success(successCount === 1 ? 'Ссылка сохранена.' : `Сохранено ссылок: ${successCount}.`);
+            if (generate) {
+                setGeneratedMessage(generateScheduleMessage(events, saved));
                 setShowMessageModal(true);
             }
-            
-        } else if (successCount > 0 && errorCount > 0) {
-            toast.warning(`⚠️ Сохранено: ${successCount}, ошибок: ${errorCount}`);
-        } else {
-            toast.error(`❌ Не удалось сохранить ссылки (${errorCount} ошибок)`);
+        } finally {
+            setSaving(false);
         }
+    };
+
+    const removeLink = async event => {
+        if (saving || linksUnavailable || !mtsUrls[event.id]) return;
+        const name = `${event.course_name || event.name} в ${formatTime(event.start)}`;
+        if (!window.confirm(`Удалить ссылку на вебинар для занятия «${name}»? Студенты больше не смогут открыть её из календаря.`)) return;
+
+        setSaving(true);
+        try {
+            const response = await deleteLinkFromEvent(event.id);
+            if (response?.status === 401 || response?.status === 403) {
+                requestTutorLogin('Нет доступа к удалению ссылки. Войдите как преподаватель ещё раз.');
+            } else if (response?.status === 204 || response?.status === 404) {
+                commitLink(event.id, '');
+                if (response.status === 204) toast.success('Ссылка удалена.');
+                else toast.info('Ссылка уже была удалена.');
+            } else {
+                toast.error('Не удалось удалить ссылку. Повторите попытку.');
+            }
+        } catch {
+            toast.error('Не удалось удалить ссылку. Повторите попытку.');
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const renderLinkEditor = (event) => {
+        const { id } = event;
+        const saved = mtsUrls[id] || '';
+        const value = linkInputs[id] || '';
+        const changed = value.trim() !== saved;
+        const name = `${event.course_name || event.name} в ${formatTime(event.start)}`;
+        return (
+            <div className="modeus-link-section" role="group" aria-label={name}>
+                <label htmlFor={`link-${id}`}>
+                    Ссылка на вебинар
+                    {saved && !changed && <span className="cloud-badge">Сохранено</span>}
+                </label>
+                <div className="link-input-container">
+                    <input
+                        id={`link-${id}`}
+                        type="url"
+                        aria-label={`Ссылка на вебинар для занятия «${name}»`}
+                        placeholder="https://my.mts-link.ru/…"
+                        value={value}
+                        disabled={saving || linksUnavailable}
+                        onChange={e => changeLinks([event], e.target.value)}
+                        className={saved && !changed ? 'has-saved-link' : ''}
+                    />
+                </div>
+                {changed && !value.trim() && <small>Чтобы убрать адрес из календаря, нажмите «Удалить ссылку».</small>}
+                <div className="lesson-link-actions">
+                    <button disabled={saving || !changed || !value.trim()}
+                        onClick={() => saveLinks([[id, value.trim()]])}>
+                        {saved ? 'Сохранить изменения' : 'Добавить ссылку'}
+                    </button>
+                    {changed && <button disabled={saving} onClick={() => changeLinks([event], saved)}>Отменить</button>}
+                    {saved && <button className="remove-link" disabled={saving} onClick={() => removeLink(event)}>
+                        Удалить ссылку
+                    </button>}
+                </div>
+            </div>
+        );
     };
 
 
@@ -728,6 +758,7 @@ const ModeusDaySchedulePage = () => {
                                         type="date"
                                         value={selectedDate}
                                         onChange={handleDateChange}
+                                        disabled={saving}
                                     />
                                 </div>
                             </div>
@@ -740,6 +771,7 @@ const ModeusDaySchedulePage = () => {
                                         multiple
                                         value={selectedYear.map(String)}
                                         onChange={handleYearChange}
+                                        disabled={saving}
                                         title="Удерживайте Ctrl для выбора нескольких лет"
                                     >
                                         {yearOptions.map(year => (
@@ -755,7 +787,7 @@ const ModeusDaySchedulePage = () => {
                             <div className="filter-buttons">
                                 <button
                                     onClick={fetchEvents}
-                                    disabled={loading}
+                                    disabled={loading || saving}
                                     className="primary"
                                 >
                                     {loading ? '⏳ Загрузка...' : '🚀 Найти события'}
@@ -789,6 +821,7 @@ const ModeusDaySchedulePage = () => {
                                             multiple
                                             value={profileName}
                                             onChange={handleProfileChange}
+                                            disabled={saving}
                                             className="large"
                                             title="Удерживайте Ctrl для выбора нескольких профилей"
                                         >
@@ -809,6 +842,7 @@ const ModeusDaySchedulePage = () => {
                                             multiple
                                             value={specialtyCode}
                                             onChange={handleSpecialtyChange}
+                                            disabled={saving}
                                             className="large"
                                             title="Удерживайте Ctrl для выбора нескольких специальностей"
                                         >
@@ -874,14 +908,17 @@ const ModeusDaySchedulePage = () => {
                                 </div>
                             ) : (
                                 <>
-                                    {/* Кнопка bulk save */}
                                     <div className="modeus-bulk-save">
-                                        <button
-                                            onClick={handleBulkSaveLinks}
-                                            disabled={!Object.values(linkInputs).some(url => url.trim())}
-                                        >
-                                            💾 Сохранить все ссылки
-                                        </button>
+                                        {linksUnavailable ? (
+                                            <p role="alert">Не удалось загрузить сохранённые ссылки. Нажмите «Найти события», чтобы повторить запрос.</p>
+                                        ) : (
+                                            <button
+                                                onClick={() => saveLinks(pendingLinks, autoGenerateMessage)}
+                                                disabled={saving || (!pendingLinks.length && !canGenerate)}
+                                            >
+                                                {pendingLinks.length || !canGenerate ? 'Сохранить все ссылки' : 'Сформировать сообщение'}
+                                            </button>
+                                        )}
                                     </div>
 
                                     <div className="modeus-events-grid">
@@ -997,24 +1034,19 @@ const ModeusDaySchedulePage = () => {
                                                     </div>
 
                                                     <div className="modeus-link-section">
-                                                        <label>
-                                                            🔗 Добавить ссылку на вебинар для всей группы:
-                                                            {mtsUrls[groupEvents[0].id] && (
-                                                                <span className="cloud-badge" title="Ссылка уже сохранена в системе">
-                                                                    ☁️ Сохранено
-                                                                </span>
-                                                            )}
-                                                        </label>
+                                                        <label htmlFor={`group-link-${groupCode}`}>Общая ссылка на вебинар</label>
                                                         <div className="link-input-container">
                                                             <input
+                                                                id={`group-link-${groupCode}`}
                                                                 type="url"
-                                                                placeholder="https://my.mts-link.ru/j/58117453/74387679/session/72309048"
-                                                                value={linkInputs[groupEvents[0].id] || ''}
-                                                                onChange={(e) => handleLinkInputChange(groupEvents[0].id, e.target.value)}
-                                                                className={mtsUrls[groupEvents[0].id] ? 'has-saved-link' : ''}
+                                                                disabled={saving || linksUnavailable}
+                                                                placeholder="Общий адрес для всех занятий группы"
+                                                                value={groupEvents.every(e => linkInputs[e.id] === linkInputs[groupEvents[0].id])
+                                                                    ? linkInputs[groupEvents[0].id] || '' : ''}
+                                                                onChange={e => changeLinks(groupEvents, e.target.value)}
                                                             />
                                                         </div>
-                                                        <small>💡 Ссылка будет применена ко всем {groupEvents.length} {groupEvents.length === 1 ? 'событию' : 'событиям'} в группе</small>
+                                                        <small>При сохранении общий адрес заменит ссылки всей группы. Для изменения или удаления одной ссылки нажмите «Редактировать».</small>
                                                     </div>
                                                 </>
                                             ) : (
@@ -1116,25 +1148,7 @@ const ModeusDaySchedulePage = () => {
                                                                 )}
                                                             </div>
 
-                                                            <div className="modeus-link-section">
-                                                                <label>
-                                                                    🔗 Добавить ссылку на вебинар:
-                                                                    {mtsUrls[event.id] && (
-                                                                        <span className="cloud-badge" title="Ссылка уже сохранена в системе">
-                                                                            ☁️ Сохранено
-                                                                        </span>
-                                                                    )}
-                                                                </label>
-                                                                <div className="link-input-container">
-                                                                    <input
-                                                                        type="url"
-                                                                        placeholder="https://my.mts-link.ru/j/58117453/74387679/session/72309048"
-                                                                        value={linkInputs[event.id] || ''}
-                                                                        onChange={(e) => handleLinkInputChange(event.id, e.target.value)}
-                                                                        className={mtsUrls[event.id] ? 'has-saved-link' : ''}
-                                                                    />
-                                                                </div>
-                                                            </div>
+                                                            {renderLinkEditor(event)}
                                                         </div>
                                                     ))}
                                                 </div>
@@ -1246,26 +1260,7 @@ const ModeusDaySchedulePage = () => {
                                                 )}
                                             </div>
 
-                                            <div className="modeus-link-section">
-                                                <label>
-                                                    🔗 Добавить ссылку на вебинар:
-                                                    {mtsUrls[event.id] && (
-                                                        <span className="cloud-badge" title="Ссылка уже сохранена в системе">
-                                                            ☁️ Сохранено
-                                                        </span>
-                                                    )}
-                                                </label>
-                                                <div className="link-input-container">
-                                                    <input
-                                                        type="url"
-                                                        placeholder="https://my.mts-link.ru/j/58117453/74387679/session/72309048"
-                                                        value={linkInputs[event.id] || ''}
-                                                        onChange={(e) => handleLinkInputChange(event.id, e.target.value)}
-                                                        className={mtsUrls[event.id] ? 'has-saved-link' : ''}
-                                                    />
-                                                </div>
-                                                <small>💡 Заполните ссылки для всех событий и нажмите "Сохранить все ссылки"</small>
-                                            </div>
+                                            {renderLinkEditor(event)}
                                         </div>
                                     ))}
                                 </div>
