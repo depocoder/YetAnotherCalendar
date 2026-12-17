@@ -6,7 +6,7 @@ from urllib.parse import urljoin
 from collections.abc import Iterable
 
 from fastapi import Header, Query
-from pydantic import BaseModel, Field, computed_field, model_validator, ConfigDict
+from pydantic import AfterValidator, BaseModel, Field, computed_field, model_validator, ConfigDict
 from loguru import logger
 
 from yet_another_calendar.settings import settings
@@ -14,6 +14,15 @@ from yet_another_calendar.web.api.modeus.schema import ModeusTimeBody
 from yet_another_calendar.web.api.validators import OptionalUTCDate
 
 _DATE_PATTERN = re.compile(r"(?<!\d)(\d{2})[^\w]+(\d{2})[^\w]+(?:\d{2})?(\d{2})(?!\d)")
+
+
+def _assume_utc(value: datetime.datetime) -> datetime.datetime:
+    """Unzoned Netology times use the same UTC clock as the weekly filter."""
+    return value.replace(tzinfo=datetime.UTC) if value.tzinfo is None else value
+
+
+Deadline = Annotated[datetime.datetime, AfterValidator(_assume_utc)]
+
 
 def deadline_from_title(title: str) -> datetime.datetime | None:
     """The "DD.MM.YY(YY)" date Netology writes into homework titles ("дедлайн 09.09.2026")."""
@@ -25,7 +34,7 @@ def deadline_from_title(title: str) -> datetime.datetime | None:
         day = "01" if day == "00" else day
         month = "01" if month == "00" else month
         normalized_date = f"{day}.{month}.{year}"
-        return datetime.datetime.strptime(normalized_date, "%d.%m.%y").astimezone(datetime.UTC)
+        return datetime.datetime.strptime(normalized_date, "%d.%m.%y").replace(tzinfo=datetime.UTC)
     except (OverflowError, ValueError) as e:
         logger.exception(f"Error in deadline validation: {title}. Exception: {e}")
         return None
@@ -155,7 +164,9 @@ class LessonTask(BaseLesson):
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
     path: str
-    deadline: datetime.datetime | None = Field(default=None)
+    deadline: Deadline | None = Field(default=None)
+    # Keep this distinction through cache round trips, including deadlines exactly at midnight.
+    deadline_is_date_only: bool = False
     passed: bool = Field()
     # "common" homework goes to an expert, "independent" is self-check;
     # None for tests and for calendars cached before this was read.
@@ -190,30 +201,26 @@ class LessonTask(BaseLesson):
     @model_validator(mode='before')
     @classmethod
     def deadline_validation(cls, data: Any) -> Any:
-        """
-        Extracts and normalizes a deadline date from the 'title' field if present.
-
-        The method looks for dates in the format 'DD.MM.YY', ensures that '00' values are replaced with '01',
-        and converts the resulting date into a timezone-aware UTC datetime object.
-
-        Args:
-            data (Any): Input data, expected to be a dictionary with a 'title' field.
-
-        Returns:
-            Any: The modified data dictionary including a 'deadline' field if extraction is successful.
-        """
-        if not isinstance(data, dict):
+        """Prefer the provider's deadline over the date printed in a task title."""
+        if not isinstance(data, dict) or 'deadline_is_date_only' in data:
             return data
-        deadline = deadline_from_title(str(data.get('title', '')))
-        if deadline is not None:
-            data['deadline'] = deadline
+        deadline = (data.get('lesson_task') or {}).get('deadline')
+        # Older cached tasks stored the date from the title as a midnight timestamp.
+        if not deadline and 'review_status' not in data:
+            deadline = data.get('deadline')
+        if isinstance(deadline, str) and re.fullmatch(r'\d{4}-\d{2}-\d{2}', deadline):
+            midnight = datetime.datetime.fromisoformat(deadline).replace(tzinfo=datetime.UTC)
+            return {**data, 'deadline': midnight, 'deadline_is_date_only': True}
+        if deadline:
+            return {**data, 'deadline': deadline}
+        day = deadline_from_title(str(data.get('title', '')))
+        if day is not None:
+            return {**data, 'deadline': day, 'deadline_is_date_only': True}
         return data
 
     def is_suitable_time(self, time_min: datetime.datetime, time_max: datetime.datetime) -> bool:
         """Check if lesson has suitable time"""
-        if self.deadline and time_max >= self.deadline >= time_min:
-            return True
-        return False
+        return self.deadline is not None and _assume_utc(time_min) <= self.deadline <= _assume_utc(time_max)
 
 
 class NetologyProgram(BaseModel):

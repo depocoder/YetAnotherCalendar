@@ -206,7 +206,9 @@ def export_to_ics(
     for netology_homework in calendar.netology.homework:
         if not netology_homework.deadline:
             continue
-        dt_end = netology_homework.deadline + datetime.timedelta(hours=18)
+        dt_end = netology_homework.deadline
+        if netology_homework.deadline_is_date_only:
+            dt_end += datetime.timedelta(hours=18)
         dt_start = dt_end - datetime.timedelta(hours=2)
         # Netology knows whether the homework is done - say so in the title,
         # where a glance at the calendar answers it and no tick means "not

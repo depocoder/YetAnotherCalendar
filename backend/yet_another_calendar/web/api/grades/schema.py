@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, Field, field_validator
 
 from yet_another_calendar.settings import settings
-from ..netology.schema import deadline_from_title, review_status
+from ..netology.schema import Deadline, deadline_from_title, review_status
 
 
 def _date_part(value: Any) -> Any:
@@ -286,7 +286,7 @@ class NetologyHomework(BaseModel):
 class NetologyLessonTask(BaseModel):
     # "common" homework goes to an expert; "independent" counts as done once sent.
     task_type: str | None = None
-    deadline: datetime.datetime | None = None
+    deadline: Deadline | None = None
     homework: NetologyHomework | None = None
 
 
@@ -355,9 +355,7 @@ def title_deadline(title: str) -> datetime.datetime | None:
     parsed = deadline_from_title(title)
     if parsed is None:
         return None
-    # deadline_from_title reads the date as local midnight: back to the date itself.
-    day = parsed.astimezone().date()
-    return datetime.datetime.combine(day, datetime.time(23, 59, 59), tzinfo=_MOSCOW)
+    return datetime.datetime.combine(parsed.date(), datetime.time(23, 59, 59), tzinfo=_MOSCOW)
 
 
 def homework_status(item: NetologyLessonItem) -> str | None:

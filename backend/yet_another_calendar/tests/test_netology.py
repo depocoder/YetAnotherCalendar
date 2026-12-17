@@ -396,7 +396,7 @@ async def test_lesson_task_schema_validation(title: str, date: tuple[int, int, i
         "passed": True,
     })
     if date:
-        excepted_deadline = datetime.datetime(*date).astimezone(datetime.UTC)
+        excepted_deadline = datetime.datetime(*date, tzinfo=datetime.UTC)
     else:
         excepted_deadline = None
     assert validated_lesson.url == settings.netology_base_url + validated_lesson.path
