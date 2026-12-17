@@ -237,6 +237,8 @@ def export_to_ics(
                                  description=describe_lms_activity(lms_event.name, lms_grades.get(lms_event.id)),
                                  url=lms_event.url)
         ics_calendar.add_component(event)
+    # Importers should not need a local timezone database to resolve TZID.
+    ics_calendar.add_missing_timezones()
     yield ics_calendar.to_ical()
 
 

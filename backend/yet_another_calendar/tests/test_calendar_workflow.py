@@ -138,7 +138,10 @@ async def test_lms_calendar_card_uses_its_own_grade(client: AsyncClient, week: d
 async def test_week_download_imports_webinar_and_due_date(client: AsyncClient, week: dict) -> None:
     download = await client.get("/api/bulk/export_ics/", params=week, headers=HEADERS)
     assert download.status_code == 200
-    events = Calendar.from_ical(download.content).walk("VEVENT")
+    calendar = Calendar.from_ical(download.content)
+    assert not calendar.get_missing_tzids()
+    assert "Europe/Moscow" in {str(zone["TZID"]) for zone in calendar.walk("VTIMEZONE")}
+    events = calendar.walk("VEVENT")
     by_id = {str(event["UID"]): event for event in events}
     assert set(by_id) == {"32", "33", "35", "36", "37", "38", "63"}  # excludes the webinar from next week
     wednesday = datetime.date.fromisoformat(week["timeMin"]) + datetime.timedelta(days=2)
