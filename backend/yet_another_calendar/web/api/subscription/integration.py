@@ -210,12 +210,13 @@ async def _build_ics(
     calendar_ids = record.calendar_ids or [settings.netology_default_course_id]
     calendar_id = netology_schema.normalize_calendar_ids(calendar_ids)
 
+    weeks = build_time_bodies()
     weekly_calendars = await asyncio.gather(*[
         bulk_integration.get_calendar(
             body, calendar_id, record.modeus_person_id,
             lms_user=lms_user, cookies=cookies, modeus_jwt_token=donor_token,
         )
-        for body in build_time_bodies()
+        for body in weeks
     ])
     # A subscribed calendar must never lose events silently: a feed built
     # without a service that is down would delete its events on the client.
@@ -227,7 +228,10 @@ async def _build_ics(
             detail=f"Upstream unavailable: {', '.join(failed_services)}",
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         )
-    merged = merge_calendars(list(weekly_calendars)).change_timezone(record.time_zone)
+    merged = merge_calendars([
+        calendar.change_timezone(record.time_zone, week=week)
+        for calendar, week in zip(weekly_calendars, weeks, strict=True)
+    ])
     marks = {}
     if lesson_marks is not None:
         marks = await lesson_marks({str(event.id): event.start_time for event in merged.utmn.modeus_events})

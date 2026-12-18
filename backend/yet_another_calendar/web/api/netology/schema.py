@@ -235,13 +235,19 @@ class CalendarResponse(BaseModel):
     def filter_lessons(
             block_title: str,
             program: NetologyProgram, time_min: datetime.datetime, time_max: datetime.datetime,
+            *, include_boundary_days: bool = False,
     ) -> tuple[list[LessonTask], list[LessonWebinar]]:
         """Filter lessons by time and status."""
         homework_events, webinars = [], []
+        # A cached week serves all time zones. A deadline on either adjacent UTC
+        # day may belong to this week locally. The standalone API still uses UTC.
+        margin = datetime.timedelta(days=int(include_boundary_days))
+        homework_start = time_min - margin
+        homework_end = time_max.replace(microsecond=999999) + margin
         for lesson in program.lesson_items:
             if lesson['type'] in ["task", "test", "quiz"]:
                 homework = LessonTask(**lesson, block_title=block_title)
-                if homework.is_suitable_time(time_min, time_max):
+                if homework.is_suitable_time(homework_start, homework_end):
                     homework_events.append(homework)
                     continue
             if lesson['type'] == "webinar":
@@ -251,13 +257,17 @@ class CalendarResponse(BaseModel):
                     continue
         return homework_events, webinars
 
-    def get_serialized_lessons(self, body: ModeusTimeBody) -> tuple[list[Any], list[Any]]:
+    def get_serialized_lessons(
+            self, body: ModeusTimeBody, *, include_boundary_days: bool = False,
+    ) -> tuple[list[Any], list[Any]]:
         filtered_webinars = []
         filtered_homework = []
         time_min = body.time_min
         time_max = body.time_max
         for lesson in self.lessons:
-            homework_events, webinars_events = self.filter_lessons(self.block_title, lesson, time_min, time_max)
+            homework_events, webinars_events = self.filter_lessons(
+                self.block_title, lesson, time_min, time_max, include_boundary_days=include_boundary_days,
+            )
             filtered_homework.extend(homework_events)
             filtered_webinars.extend(webinars_events)
         return filtered_homework, filtered_webinars

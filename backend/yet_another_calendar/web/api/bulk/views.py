@@ -68,7 +68,7 @@ async def get_calendar(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Для этой недели сохраненного расписания нет. Попробуйте войти позже.",
             )
-        return calendar.change_timezone(time_zone)
+        return calendar.change_timezone(time_zone, week=body)
     if lxp_token is None or lxp_id is None or netology_session is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Login required to load new weeks")
     lms_user = lms_schema.User(token=lxp_token, id=lxp_id)
@@ -77,7 +77,7 @@ async def get_calendar(
         body, calendar_id, modeus_person_id,
         cookies=cookies, lms_user=lms_user,
     )
-    return calendar.change_timezone(time_zone)
+    return calendar.change_timezone(time_zone, week=body)
 
 
 @router.get("/refresh_events/")
@@ -124,7 +124,7 @@ async def export_ics(
         body, calendar_id, modeus_person_id,
         modeus_jwt_token=donor_token, lms_user=lms_user, cookies=cookies, fallback=fallback,
     )
-    calendar_with_timezone = calendar.change_timezone(time_zone)
+    calendar_with_timezone = calendar.change_timezone(time_zone, week=body)
     lesson_marks = await grades_views.remembered_lesson_marks(
         redis_pool, yac_vault, modeus_person_id,
         {str(event.id): event.start_time for event in calendar_with_timezone.utmn.modeus_events},

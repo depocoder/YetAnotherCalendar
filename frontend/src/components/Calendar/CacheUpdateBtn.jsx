@@ -11,6 +11,7 @@ import InlineLoader from '../../elements/InlineLoader';
 import { debug } from '../../utils/debug';
 import { handleApiError } from '../../utils/errorHandler';
 import { useNavigate } from 'react-router-dom';
+import { parseISO } from 'date-fns';
 
 // Если бэкенд собрал неделю без одного из сервисов, кэш считаем устаревшим
 // уже через несколько минут: сервис мог подняться, и его данные надо подтянуть.
@@ -33,8 +34,7 @@ const CacheUpdateBtn = ({ date, onDataUpdate, cachedAt, failures, refreshRef, ca
         if (!date?.end) return false;
         const today = new Date();
         today.setHours(0, 0, 0, 0);
-        const weekEnd = new Date(date.end);
-        weekEnd.setHours(0, 0, 0, 0);
+        const weekEnd = parseISO(date.end);
         const isFuture = weekEnd >= today;
         debug.log(`📅 Week check: ${date.end} >= ${today.toISOString().split('T')[0]} = ${isFuture}`);
         return isFuture;

@@ -28,7 +28,7 @@ from ..modeus import integration as modeus_integration
 from ..modeus import schema as modeus_schema
 from ..modeus import views as modeus_views
 from ..netology import schema as netology_schema
-from ..netology import views as netology_views
+from ..netology import integration as netology_integration
 from ...cache_builder import key_builder
 
 # Order matches the gather() in get_calendar.
@@ -206,10 +206,13 @@ def export_to_ics(
     for netology_homework in calendar.netology.homework:
         if not netology_homework.deadline:
             continue
-        dt_end = netology_homework.deadline
+        # Do duration arithmetic on the UTC timeline across daylight saving changes.
+        zone = netology_homework.deadline.tzinfo
+        end_utc = netology_homework.deadline.astimezone(datetime.UTC)
         if netology_homework.deadline_is_date_only:
-            dt_end += datetime.timedelta(hours=18)
-        dt_start = dt_end - datetime.timedelta(hours=2)
+            end_utc += datetime.timedelta(hours=18)
+        dt_end = end_utc.astimezone(zone)
+        dt_start = (end_utc - datetime.timedelta(hours=2)).astimezone(zone)
         # Netology knows whether the homework is done - say so in the title,
         # where a glance at the calendar answers it and no tick means "not
         # yet". The event keeps its UID, so a subscribed client picks the
@@ -363,7 +366,7 @@ async def get_calendar(
         {**body.create_dump_date(), 'attendeePersonId': [person_id]},
     )
     results = await asyncio.gather(
-        _timed(netology_views.get_calendar(body, calendar_id, cookies)),
+        _timed(netology_integration.get_calendar(cookies, calendar_id, body, include_boundary_days=True)),
         _timed(get_modeus_events_by_donor(full_body, modeus_jwt_token, person_id)),
         _timed(lms_views.get_events(lms_user, full_body)),
     )
@@ -461,15 +464,18 @@ async def refresh_events(
     calendar = await get_calendar(body, calendar_id, person_id,
                                   lms_user=lms_user, cookies=cookies, modeus_jwt_token=modeus_jwt_token,
                                   fallback=cached_calendar)
-    changed = cached_calendar.get_hash() != calendar.get_hash() if cached_calendar else True
     try:
         await store_calendar(body, calendar_id, person_id, calendar)
     except Exception as exception:
         logger.error(f"Got redis {exception}")
         raise HTTPException(detail="Can't refresh redis", status_code=status.HTTP_500_INTERNAL_SERVER_ERROR) from None
-    return schema.RefreshedCalendarResponse(
-        **{**calendar.model_dump(by_alias=True), "changed": changed},
-    ).change_timezone(timezone)
+    # Compare only the events displayed in this time zone, after caching the full window.
+    result = schema.RefreshedCalendarResponse(
+        **calendar.model_dump(by_alias=True), changed=True,
+    ).change_timezone(timezone, week=body)
+    if cached_calendar is not None:
+        result.changed = cached_calendar.change_timezone(timezone, week=body).get_hash() != result.get_hash()
+    return result
 
 
 async def get_cached_calendar(

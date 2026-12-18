@@ -14,6 +14,9 @@ from icalendar import Calendar
 from redis.asyncio import ConnectionPool, Redis
 
 from yet_another_calendar.settings import settings
+from yet_another_calendar.web.api.auth.utils import create_calendar_token
+from yet_another_calendar.web.api.bulk import integration as bulk
+from yet_another_calendar.web.api.bulk import schema as bulk_schema
 from yet_another_calendar.web.api.lms import integration as lms
 from yet_another_calendar.web.api.lms import schema as lms_schema
 from yet_another_calendar.web.api.modeus import integration as modeus
@@ -65,7 +68,7 @@ async def week(fake_redis_pool: ConnectionPool, monkeypatch: pytest.MonkeyPatch)
         settings.netology_student_calendar_part: {
             "programs": [{"title": "5 семестр. РКСП", "access_levels": [{"current_program_id": 52}]}],
         },
-        settings.netology_program_homework_part.format(program_id=52): {"lesson_items": [task, naive, date_only]},
+        settings.netology_program_homework_part.format(program_id=52): {"lesson_items": [task, naive, date_only, no_time]},
         settings.netology_student_actual_part: {"expert_feedback": {
             "homework_url": f"https://netology.ru{TASK_PATH}", "content": "Проверки пройдены.",
             "homework_status": "accepted",
@@ -174,11 +177,77 @@ async def test_monday_deadlines_survive_week_filter(client: AsyncClient, week: d
         assert datetime.datetime.fromisoformat(cards[uid]["deadline"]) == start
         assert events[uid].decoded("DTEND") == start + datetime.timedelta(hours=18)
     end_of_day = datetime.datetime.combine(monday, datetime.time(23, 59, 59), tzinfo=MOSCOW)
-    assert datetime.datetime.fromisoformat(tasks[35]["deadline"]) == end_of_day
+    for uid in (35, 36):
+        assert datetime.datetime.fromisoformat(tasks[uid]["deadline"]) == end_of_day
     due = start + datetime.timedelta(minutes=1)
     assert datetime.datetime.fromisoformat(cards[38]["deadline"]) == due
     assert datetime.datetime.fromisoformat(tasks[38]["deadline"]) == due
     assert events[38].decoded("DTEND") == due
+
+
+async def test_local_week_edges_share_one_cache_without_dropping_or_duplicating_deadlines(
+        client: AsyncClient, week: dict, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monday = datetime.date.fromisoformat(week["timeMin"])
+    sunday = monday + datetime.timedelta(days=6)
+    following = sunday + datetime.timedelta(days=1)
+    deadlines = {
+        41: f"{monday}T00:01:00+03:00",
+        42: f"{sunday}T23:59:59.500Z",
+        43: f"{following}T00:00:00+03:00",
+        44: f"{sunday}T23:54:00-05:00",
+        45: monday.isoformat(),
+    }
+
+    async def lessons(cookies: netology_schema.NetologyCookies, program_id: int) -> netology_schema.CalendarResponse:
+        return netology_schema.CalendarResponse.model_validate({
+            "title": "Lab", "lessons": [{"lesson_items": [
+                {"id": uid, "type": "task", "title": "Lab", "path": f"/{uid}", "lesson_id": 1,
+                 "passed": False, "lesson_task": {"deadline": deadline}}
+                for uid, deadline in deadlines.items()
+            ]}],
+        })
+
+    monkeypatch.setattr(netology, "get_events_by_id", lessons)
+    client.cookies.set("yac_calendar", create_calendar_token(PERSON))
+
+    async def fetch(route: str = "events", **params: object) -> tuple[set[int], dict]:
+        r = await client.get(f"/api/bulk/{route}/", params={**week, **params}, headers=HEADERS)
+        data = r.raise_for_status().json()
+        assert not data["failures"]
+        return {task["id"] for task in data["netology"]["homework"]}, data
+
+    local, initial = await fetch()
+    assert local == {41, 45}
+    utc, cached = await fetch(time_zone="UTC", cache_only=True)
+    assert utc == {42, 43, 45}
+    assert cached["cached_at"] == initial["cached_at"]
+    assert (await fetch(time_zone="America/New_York", cache_only=True))[0] == {42, 43, 44, 45}
+    next_week = {"timeMin": following.isoformat(), "timeMax": (following + datetime.timedelta(days=6)).isoformat()}
+    assert (await fetch(**next_week))[0] == {42, 43, 44}
+    download = await client.get("/api/bulk/export_ics/", params=week, headers=HEADERS)
+    events = Calendar.from_ical(download.raise_for_status().content).walk("VEVENT")
+    assert {int(e["UID"]) for e in events} == {41, 45, 63}
+    deadlines[43] = f"{following}T01:00:00+03:00"
+    ids, refreshed = await fetch("refresh_events")
+    assert ids == local and not refreshed["changed"]
+    deadlines[43] = f"{sunday}T23:59:59+03:00"
+    ids, refreshed = await fetch("refresh_events")
+    assert ids == {41, 43, 45} and refreshed["changed"]
+
+
+def test_ics_homework_slot_lasts_two_hours_across_spring_clock_change() -> None:
+    calendar = bulk_schema.CalendarResponse.model_validate({
+        "netology": {"webinars": [], "homework": [{
+            "id": 41, "type": "task", "title": "DST", "block_title": "Lab", "path": "/41", "lesson_id": 1,
+            "passed": False, "lesson_task": {"deadline": "2026-03-29T03:30:00+02:00"},
+        }]},
+        "utmn": {"modeus_events": [], "lms_events": []},
+    })
+    data = b"".join(bulk.export_to_ics(calendar.change_timezone("Europe/Berlin")))
+    event, = Calendar.from_ical(data).walk("VEVENT")
+    assert event.decoded("DTSTART").astimezone(datetime.UTC) == datetime.datetime.fromisoformat("2026-03-28T23:30:00Z")
+    assert event.decoded("DTEND").astimezone(datetime.UTC) == datetime.datetime.fromisoformat("2026-03-29T01:30:00Z")
 
 
 async def test_subscription_feed_stops_after_revocation(

@@ -59,7 +59,7 @@ def upstreams() -> Generator[SimpleNamespace, None, None]:
     modeus = AsyncMock(return_value=[])
     lms = AsyncMock(return_value=[])
     with (
-        patch.object(integration.netology_views, "get_calendar", new=netology),
+        patch.object(integration.netology_integration, "get_calendar", new=netology),
         patch.object(integration.modeus_views, "get_calendar", new=modeus),
         patch.object(integration.lms_views, "get_events", new=lms),
     ):

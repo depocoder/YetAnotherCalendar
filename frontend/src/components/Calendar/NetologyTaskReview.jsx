@@ -1,5 +1,6 @@
 import React from 'react';
 import { NETOLOGY_CHECK, NETOLOGY_SCORE, netologyProgramLinks, netologyStatusOf } from '../../utils/grades';
+import { netologyDeadline } from '../../utils/netologyDeadline';
 import ExternalLink from './ExternalLink';
 import '../../style/grades-modal.scss';
 
@@ -14,8 +15,7 @@ const NetologyTaskReview = ({ event, variant = 'modal' }) => {
     const check = NETOLOGY_CHECK[event.task_type];
     // Старый кэш без review_status: остается только признак «пройдено».
     const reviewStatus = event.review_status !== undefined ? event.review_status : (event.passed ? 'submitted' : null);
-    // Дедлайн из названия — это начало дня; сдать можно до его конца.
-    const deadline = event.deadline ? new Date(new Date(event.deadline).getTime() + 24 * 60 * 60 * 1000) : null;
+    const deadline = netologyDeadline(event)?.due;
     const status = netologyStatusOf({ status: reviewStatus, deadline });
     const score = event.score ? NETOLOGY_SCORE[event.score] || event.score : null;
     const practiceUrl = netologyProgramLinks(event.url).practice;

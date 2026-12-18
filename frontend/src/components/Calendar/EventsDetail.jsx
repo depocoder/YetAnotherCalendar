@@ -3,6 +3,7 @@ import arrowGreen from "../../img/ArrowGreen.svg";
 import arrowPink from "../../img/ArrowPink.svg";
 import arrowViolet from "../../img/ArrowViolet.svg";
 import { formatDate } from "../../utils/dateUtils";
+import { formatNetologyDeadline } from '../../utils/netologyDeadline';
 import LessonGrade, { ModeusCourseName } from "./LessonGrade";
 import LmsCard from "./LmsCard";
 import ExternalLink from "./ExternalLink";
@@ -45,7 +46,7 @@ const EventsDetail = ({ event, mtsUrls = {}, onOpenGrades }) => {
             return {
                 label: event.type === 'quiz' ? 'Нетология Тест' : event.type === 'task' ? 'Нетология Задача' : 'Нетология Тестовое задание',
                 icon: arrowPink,
-                date: event.start || event.deadline,
+                deadlineLabel: formatNetologyDeadline(event),
             };
         }
         if (event.type === 'modeus') {
@@ -112,7 +113,7 @@ const EventsDetail = ({ event, mtsUrls = {}, onOpenGrades }) => {
                         {sourceInfo.label}
                         <span className="date-event">
                             <img src={sourceInfo.icon} alt="Arrow" />
-                            {formatDate(sourceInfo.date)}
+                            {sourceInfo.deadlineLabel ?? formatDate(sourceInfo.date)}
                         </span>
                     </div>
 
