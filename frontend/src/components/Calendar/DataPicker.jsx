@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import flatpickr from "flatpickr";
+import { parseISO } from 'date-fns';
 import "flatpickr/dist/flatpickr.css";
 import { Russian } from "flatpickr/dist/l10n/ru.js";
 import "../../style/DatePicker.scss";
@@ -10,7 +11,7 @@ import weekSelect from "flatpickr/dist/plugins/weekSelect/weekSelect";
 const DatePicker = ({ setDate, initialDate, disableButtons }) => {
     const datePickerRef = useRef(null);
     const [weekRange, setWeekRange] = useState("");
-    const [selectedDate, setSelectedDate] = useState(new Date(initialDate.start));
+    const [selectedDate, setSelectedDate] = useState(() => parseISO(initialDate.start));
 
     const calculateWeekDates = useCallback((date) => {
         const startOfWeek = new Date(date);

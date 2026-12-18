@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, Field, field_validator
 
 from yet_another_calendar.settings import settings
-from ..netology.schema import deadline_from_title, review_status
+from ..netology.schema import Deadline, deadline_from_title, review_status
 
 
 def _date_part(value: Any) -> Any:
@@ -283,11 +283,25 @@ class NetologyHomework(BaseModel):
     solutions: list[dict[str, Any]] = Field(default_factory=list)
 
 
+_MOSCOW = ZoneInfo("Europe/Moscow")
+
+
+def _end_of_day(day: datetime.date) -> datetime.datetime:
+    return datetime.datetime.combine(day, datetime.time(23, 59, 59), tzinfo=_MOSCOW)
+
+
 class NetologyLessonTask(BaseModel):
     # "common" homework goes to an expert; "independent" counts as done once sent.
     task_type: str | None = None
-    deadline: datetime.datetime | None = None
+    deadline: Deadline | None = None
     homework: NetologyHomework | None = None
+
+    @field_validator("deadline", mode="before")
+    @classmethod
+    def normalize_deadline(cls, value: Any) -> Any:
+        if isinstance(value, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            return _end_of_day(datetime.date.fromisoformat(value))
+        return value
 
 
 class NetologyLessonItem(BaseModel):
@@ -347,17 +361,12 @@ HOMEWORK_TYPES = ("task", "test", "quiz")
 DONE_STATUSES = ("accepted", "submitted", "passed")
 
 
-_MOSCOW = ZoneInfo("Europe/Moscow")
-
-
 def title_deadline(title: str) -> datetime.datetime | None:
     """The date written in the title, as the end of that day in Moscow - the way Netology sets real deadlines."""
     parsed = deadline_from_title(title)
     if parsed is None:
         return None
-    # deadline_from_title reads the date as local midnight: back to the date itself.
-    day = parsed.astimezone().date()
-    return datetime.datetime.combine(day, datetime.time(23, 59, 59), tzinfo=_MOSCOW)
+    return _end_of_day(parsed.date())
 
 
 def homework_status(item: NetologyLessonItem) -> str | None:

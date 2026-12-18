@@ -452,22 +452,39 @@ export async function getModeusProfiles() {
 // MTS API functions
 // course — название курса занятия. Нужно только для анонимной статистики
 // переходов по ссылкам: по нему считается разбивка по курсам.
-export async function saveLinkToEvent(lessonId, url, course) {
-    try {
-        const requestBody = {
-            lessonId: lessonId,
-            url: url,
-            ...(course ? { course } : {})
-        };
+const mtsLinkEndpoint = `${BACKEND_URL}/api/mts/link`;
 
-        return await axios.post(`${BACKEND_URL}/api/mts/link`, requestBody, {
+async function writeMtsLink(send) {
+    const tutorToken = getTutorTokenFromLocalStorage();
+    if (!tutorToken) return { status: 401 };
+    try {
+        return await send({
             headers: {
-                'Content-Type': 'application/json'
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${tutorToken}`
             }
         });
     } catch (e) {
         return e.response;
     }
+}
+
+export function saveLinkToEvent(lessonId, url, course) {
+    return writeMtsLink(config => axios.post(mtsLinkEndpoint, {
+        lessonId, url, ...(course ? { course } : {})
+    }, config));
+}
+
+export function updateLinkToEvent(lessonId, url, course) {
+    const endpoint = `${mtsLinkEndpoint}/${encodeURIComponent(lessonId)}`;
+    // При отсутствии названия сохраняем привязку к курсу на сервере.
+    return writeMtsLink(config => course
+        ? axios.put(endpoint, { url, course }, config)
+        : axios.patch(endpoint, { url }, config));
+}
+
+export function deleteLinkFromEvent(lessonId) {
+    return writeMtsLink(config => axios.delete(`${mtsLinkEndpoint}/${encodeURIComponent(lessonId)}`, config));
 }
 
 export async function getMtsLinks(lessonIds) {
@@ -489,8 +506,16 @@ export async function getMtsLinks(lessonIds) {
 // Состояние сервисов (Нетология / Модеус / LMS): анонимные счетчики
 // успешных и неудачных обращений за 15 минут, час и сутки.
 // Бросает при ошибке — индикатор сам решает, что показать.
-export async function getServicesHealth() {
-    const response = await axios.get(`${BACKEND_URL}/api/health/services/`);
+const servicesHealthUrl = (base) => `${base.replace(/\/+$/, '')}/api/health/services/`;
+
+export function servicesHealthSocketUrl(base = BACKEND_URL) {
+    const url = new URL(servicesHealthUrl(base) + 'ws', window.location.origin);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    return url.href;
+}
+
+export async function getServicesHealth(signal) {
+    const response = await axios.get(servicesHealthUrl(BACKEND_URL), { signal, timeout: 10000 });
     return response.data;
 }
 

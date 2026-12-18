@@ -1,4 +1,5 @@
 import { getGrades, getVaultStatus, isCacheOnlyView } from './api';
+import { gradeSession } from './gradeSession';
 
 /**
  * Общий кэш оценок Модеуса для «Моих оценок» и карточек пар.
@@ -8,9 +9,7 @@ import { getGrades, getVaultStatus, isCacheOnlyView } from './api';
  * Кэшируем успешные ответы и 401/403 (без «Запомнить меня» повторять
  * бессмысленно); ошибки Модеуса не кэшируем — следующий запрос повторит.
  */
-const responses = new Map();
 const CURRENT = 'current';
-let vaultPromise = null;
 
 const isCacheable = (status) => status === 200 || status === 401 || status === 403;
 
@@ -23,11 +22,15 @@ export function subscribeModeusGrades(listener) {
 }
 
 export function fetchGrades(periodId = null, { force = false } = {}) {
+    if (isCacheOnlyView()) return Promise.resolve({ status: 0 });
+    const responses = gradeSession().modeus;
     const key = periodId || CURRENT;
     if (!force && responses.has(key)) {
         return responses.get(key);
     }
     const promise = getGrades(periodId).then((response) => {
+        if (responses !== gradeSession().modeus) return { status: 0 };
+        if (responses.get(key) !== promise) return response;
         if (!isCacheable(response?.status)) {
             responses.delete(key);
         } else if (response.status === 200 && response.data?.period_id) {
@@ -44,10 +47,13 @@ export function fetchGrades(periodId = null, { force = false } = {}) {
 }
 
 function getVault({ force = false } = {}) {
-    if (force || !vaultPromise) {
-        vaultPromise = getVaultStatus();
+    const session = gradeSession();
+    if (force || !session.vault) {
+        session.vault = getVaultStatus().then(vault => (
+            session === gradeSession() ? vault : { active: false }
+        ));
     }
-    return vaultPromise;
+    return session.vault;
 }
 
 /** Фоновая загрузка текущего семестра после загрузки календаря — только с «Запомнить меня». */

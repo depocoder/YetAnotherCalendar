@@ -31,6 +31,7 @@ dependencies = [
     "types-pytz>=2025.1.0.20250204",
     "ujson>=5.10.0",
     "uvicorn>=0.34.0",
+    "websockets>=13.1",
     "yarl>=1.18.3",
 ]
 

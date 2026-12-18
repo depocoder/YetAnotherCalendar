@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi_cache import FastAPICache
 from fastapi_cache.backends.redis import RedisBackend
 from redis.asyncio import Redis, ConnectionPool
-from starlette.requests import Request
+from starlette.requests import HTTPConnection
 import rollbar
 from rollbar.contrib.fastapi import ReporterMiddleware as RollbarMiddleware
 
@@ -65,8 +65,8 @@ async def lifespan_setup(
 
 
 async def get_redis_pool(
-        request: Request,
-) -> AsyncGenerator[Redis, None]:  # pragma: no cover
+        request: HTTPConnection,
+) -> ConnectionPool:  # pragma: no cover
     """
     Returns connection pool.
 
@@ -80,7 +80,7 @@ async def get_redis_pool(
 
     I use pools, so you don't acquire connection till the end of the handler.
 
-    :param request: current request.
+    :param request: current HTTP request or WebSocket.
     :returns:  redis connection pool.
     """
     return request.app.state.redis_pool

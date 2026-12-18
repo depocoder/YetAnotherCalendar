@@ -1,12 +1,12 @@
 import React from 'react';
-import {formatDate} from "../../utils/dateUtils";
+import { format, parseISO } from 'date-fns';
 
 const DaysNumber = ({ date }) => {
     return (
         <tr className="days-row">
             <th className="days"></th>
             {["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((day, index) => {
-                const dayDate = new Date(date.start);
+                const dayDate = parseISO(date.start);
                 dayDate.setDate(dayDate.getDate() + index);
 
                 const today = new Date(); // Получаем сегодняшнюю дату
@@ -21,7 +21,7 @@ const DaysNumber = ({ date }) => {
                 } else {
                     dayClass = "next";
                 }
-                const formattedDate = formatDate(dayDate);
+                const formattedDate = format(dayDate, 'dd.MM');
                 return (
                     <th key={index} className={`days ${dayClass}`}>
                         {`${day} ${formattedDate}`}

@@ -223,7 +223,7 @@ def upstreams() -> Any:
     modeus = AsyncMock(return_value=[])
     lms = AsyncMock(return_value=[])
     with (
-        patch.object(bulk_integration.netology_views, "get_calendar", new=netology),
+        patch.object(bulk_integration.netology_integration, "get_calendar", new=netology),
         patch.object(bulk_integration.modeus_views, "get_calendar", new=modeus),
         patch.object(bulk_integration.lms_views, "get_events", new=lms),
     ):

@@ -101,7 +101,7 @@ const SubscriptionModal = ({ isOpen, onClose, courses, selectedIds }) => {
             if (response?.status === 200 || response?.status === 404) {
                 setSubscriptionUrl(null);
                 setIcsSubscriptionUrlLocalStorage(null);
-                toast.info('Подписка удалена: данные стерты с сервера.');
+                toast.info('Подписка удалена. Ссылка больше не работает.');
             } else {
                 toast.error('Не удалось удалить подписку. Попробуйте позже.');
             }
@@ -140,13 +140,12 @@ const SubscriptionModal = ({ isOpen, onClose, courses, selectedIds }) => {
                             <div className="subscription-policy">
                                 <span className="subscription-policy-icon">🔐</span>
                                 <p>
-                                    Ссылка — единственный ключ к вашей подписке, мы не сможем показать её
-                                    повторно. Если ссылка утекла или вы передумали — удалите подписку,
-                                    и все данные будут стерты с сервера.
+                                    Любой обладатель ссылки может прочитать расписание. Если ссылка попала
+                                    к посторонним, удалите подписку. Сохранённый вход в браузере останется активным.
                                 </p>
                             </div>
                             <button className="subscription-delete-btn" onClick={handleDelete} disabled={loading}>
-                                {loading ? <InlineLoader /> : 'Удалить подписку и данные с сервера'}
+                                {loading ? <InlineLoader /> : 'Удалить подписку'}
                             </button>
                         </>
                     ) : (

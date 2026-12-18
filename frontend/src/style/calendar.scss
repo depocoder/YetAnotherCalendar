@@ -1209,8 +1209,10 @@ $color-border-light: #e9ecef;
 .event-modal-source {
     background: linear-gradient(135deg, #f8f9fa 0%, #ffffff 100%);
     border-radius: 12px;
-    padding: 16px 20px;
+    padding: 16px 48px 16px 20px;
     display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
     align-items: center;
     justify-content: space-between;
     

@@ -36,15 +36,6 @@ const CalendarExportMenu = ({ date, onOpenSubscription, disabled = false }) => {
         closeTimerRef.current = setTimeout(() => setOpen(false), 150);
     };
 
-    const generateFilename = () => {
-        const startDate = new Date(date.start);
-        const year = startDate.getFullYear();
-        const month = String(startDate.getMonth() + 1).padStart(2, '0');
-        const day = String(startDate.getDate()).padStart(2, '0');
-
-        return `schedule_week-${year}-${month}-${day}.ics`;
-    };
-
     const downloadICSFile = async () => {
         setOpen(false);
         const calendarIds = getCalendarIdsLocalStorage();
@@ -73,7 +64,7 @@ const CalendarExportMenu = ({ date, onOpenSubscription, disabled = false }) => {
 
             const a = document.createElement("a");
             a.href = url;
-            a.download = generateFilename();
+            a.download = `schedule_week-${date.start}.ics`;
             document.body.appendChild(a);
             a.click();
             document.body.removeChild(a);
@@ -110,14 +101,14 @@ const CalendarExportMenu = ({ date, onOpenSubscription, disabled = false }) => {
             {open && <div className="export-menu__backdrop" onClick={() => setOpen(false)} />}
             <div className="export-menu__dropdown">
                 <div className="export-menu__header">Во внешний календарь</div>
-                <button className="export-menu__item" onClick={downloadICSFile} disabled={loading}>
+                <button className="export-menu__item" onClick={downloadICSFile} disabled={loading || disabled}>
                     <span className="export-menu__item-icon">⬇</span>
                     <span>
                         <span className="export-menu__item-title">Скачать .ics</span>
                         <span className="export-menu__item-hint">Текущая неделя, разовый файл</span>
                     </span>
                 </button>
-                <button className="export-menu__item" onClick={handleSubscriptionClick}>
+                <button className="export-menu__item" onClick={handleSubscriptionClick} disabled={disabled}>
                     <span className="export-menu__item-icon">🔗</span>
                     <span>
                         <span className="export-menu__item-title">Подписка по URL</span>

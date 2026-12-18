@@ -5,11 +5,12 @@ from typing import Any
 
 from fastapi import HTTPException
 from redis.asyncio import ConnectionPool, Redis
+from redis.asyncio.client import Pipeline
 from starlette import status
 from loguru import logger
 
 from yet_another_calendar.settings import settings
-from .schema import MtsRedirectMetrics, RedirectWindow
+from .schema import MtsLinkBody, MtsLinkPatch, MtsLinkPut, MtsRedirectMetrics, RedirectWindow
 
 LINK_KEY_PREFIX: str = "mtslink"
 COURSE_KEY_PREFIX: str = "mtscourse"
@@ -35,25 +36,66 @@ def _redirect_key(day: datetime.date) -> str:
     return f"{settings.redis_redirect_metrix_prefix}:{day.isoformat()}"
 
 
+def _missing_link() -> HTTPException:
+    return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="URL for this lesson is not found")
+
+
 async def save_link(
     redis_pool: ConnectionPool, lesson_id: uuid.UUID, url: str, course: str | None = None,
 ) -> None:
-    async with Redis(connection_pool=redis_pool) as redis:
-        key = _key(lesson_id)
-        await redis.set(name=key, value=url, ex=settings.redis_events_time_live)
+    """Keep the original POST upsert, including clients that send no course."""
+    async with Redis(connection_pool=redis_pool) as redis, redis.pipeline() as pipe:
+        pipe.set(_key(lesson_id), url, ex=settings.redis_events_time_live)
         if course:
-            # Remembered next to the link so a follow-through can be counted
-            # per course later: the redirect itself only knows the lesson id.
-            await redis.set(name=_course_key(lesson_id), value=course, ex=settings.redis_events_time_live)
-        logger.info("MTS link saved: %s → %s", key, url)
+            pipe.set(_course_key(lesson_id), course, ex=settings.redis_events_time_live)
+        await pipe.execute()
+
+
+async def read_link(redis_pool: ConnectionPool, lesson_id: uuid.UUID) -> MtsLinkBody:
+    async with Redis(connection_pool=redis_pool) as redis:
+        url, course = await redis.mget([_key(lesson_id), _course_key(lesson_id)])
+    if not url:
+        raise _missing_link()
+    return MtsLinkBody.model_validate({"lessonId": lesson_id, "url": url.decode(), "course": course})
 
 
 async def get_link(redis_pool: ConnectionPool, lesson_id: uuid.UUID) -> str:
+    return str((await read_link(redis_pool, lesson_id)).url)
+
+
+async def update_link(
+    redis_pool: ConnectionPool, lesson_id: uuid.UUID, body: MtsLinkPatch,
+) -> MtsLinkBody:
+    """WATCH prevents an edit racing with DELETE or expiry from recreating the link."""
+    key, course_key = _key(lesson_id), _course_key(lesson_id)
+
+    async def write(pipe: Pipeline) -> MtsLinkBody:
+        ttl = await pipe.pttl(key)
+        if ttl in {-2, 0}:
+            raise _missing_link()
+        course = body.course if isinstance(body, MtsLinkPut) else await pipe.get(course_key)
+        link = MtsLinkBody(lessonId=lesson_id, url=body.url, course=course or None)
+        pipe.multi()
+        pipe.set(key, str(link.url), keepttl=True)
+        if isinstance(body, MtsLinkPut):
+            if link.course:
+                pipe.set(course_key, link.course, px=ttl if ttl > 0 else None)
+            else:
+                pipe.delete(course_key)
+        return link
+
     async with Redis(connection_pool=redis_pool) as redis:
-        url = (await redis.get(_key(lesson_id)))
-    if not url:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="URL for this lesson is not found")
-    return url.decode()
+        return await redis.transaction(write, key, course_key, value_from_callable=True)
+
+
+async def delete_link(redis_pool: ConnectionPool, lesson_id: uuid.UUID) -> None:
+    """Delete the address and its course atomically, leaving historical counters alone."""
+    async with Redis(connection_pool=redis_pool) as redis, redis.pipeline() as pipe:
+        pipe.delete(_key(lesson_id))
+        pipe.delete(_course_key(lesson_id))
+        deleted, _ = await pipe.execute()
+    if not deleted:
+        raise _missing_link()
 
 
 async def get_course(redis_pool: ConnectionPool, lesson_id: uuid.UUID) -> str | None:
@@ -78,7 +120,7 @@ async def get_links(redis_pool: ConnectionPool, lesson_ids: list[uuid.UUID]) -> 
 
 
 async def count_redirect(
-    redis_pool: ConnectionPool, lesson_id: uuid.UUID, now: datetime.datetime | None = None,
+    redis_pool: ConnectionPool, lesson: uuid.UUID | MtsLinkBody, now: datetime.datetime | None = None,
 ) -> None:
     """
     Count one follow-through of a link left on a lesson.
@@ -91,7 +133,7 @@ async def count_redirect(
     """
     key = _redirect_key((now or _now()).date())
     try:
-        course = await get_course(redis_pool, lesson_id)
+        course = lesson.course if isinstance(lesson, MtsLinkBody) else await get_course(redis_pool, lesson)
         async with Redis(connection_pool=redis_pool) as redis, redis.pipeline(transaction=False) as pipe:
             pipe.hincrby(key, _TOTAL_FIELD, 1)
             if course:

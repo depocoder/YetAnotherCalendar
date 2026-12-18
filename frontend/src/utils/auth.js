@@ -1,5 +1,6 @@
 import { toast } from 'react-toastify';
 import { clearWithBackup } from './localStorageBackup';
+import { clearGradeSession } from '../services/gradeSession';
 import {
     forgetMe,
     getVaultStatus,
@@ -17,6 +18,7 @@ export const exitApp = (navigate) => {
     setTimeout(() => {
         const calendarKeys = ['modeus_person_id', 'calendarIds', 'calendarId', 'netologyCourses'];
         const savedCalendar = calendarKeys.map(key => [key, localStorage.getItem(key)]);
+        clearGradeSession();
         clearWithBackup();
         savedCalendar.forEach(([key, value]) => {
             if (value !== null) localStorage.setItem(key, value);
@@ -56,6 +58,7 @@ export const logoutUser = async (navigate, { deleteSubscription = false } = {}) 
     }
 
     setTimeout(() => {
+        clearGradeSession();
         clearWithBackup();
         // Оставленная подписка должна остаться управляемой с этого устройства
         if (!deleteSubscription && subscriptionUrl) {

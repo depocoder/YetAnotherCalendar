@@ -21,6 +21,7 @@ import Logo from '../components/Logo';
 import InlineLoader from '../elements/InlineLoader';
 import { debug } from '../utils/debug';
 import { handleApiError } from '../utils/errorHandler';
+import { clearGradeSession } from '../services/gradeSession';
 import ServiceHealthIndicator from '../components/Calendar/ServiceHealthIndicator';
 import '../style/login-v2.scss';
 
@@ -182,6 +183,7 @@ const LoginPage = () => {
             reportLoginFailure(lmsResponse, 'LMS');
             return;
         }
+        clearGradeSession();
         localStorage.setItem('token', netologySession.token);
         setNetologyCoursesLocalStorage(netologySession.programs);
         setCalendarIdsLocalStorage(netologySession.calendarIds);
@@ -332,11 +334,10 @@ const LoginPage = () => {
                         <div className="login-v2__day"><b>Вс</b></div>
                     </div>
                     <h2>🔐 Как мы защищаем ваши данные</h2>
-                    <div className="login-v2__sec"><span className="login-v2__sec-i">🔑</span><span>Пароли не сохраняются: они уходят напрямую в Нетологию и Модеус, а временные токены сессий хранятся только в вашем браузере.</span></div>
-                    <div className="login-v2__sec"><span className="login-v2__sec-i">🛡</span><span>«Запомнить меня» — по желанию. Данные шифруются AES-256, ключ остается только в вашем браузере: сервер физически не может их прочитать.</span></div>
-                    <div className="login-v2__sec"><span className="login-v2__sec-i">📡</span><span>Никакой телеметрии и передачи данных третьим лицам.</span></div>
+                    <div className="login-v2__sec"><span className="login-v2__sec-i">🔑</span><span>Сервер YAC передаёт данные для входа в учебные системы. Браузер сохраняет временные токены сессий.</span></div>
+                    <div className="login-v2__sec"><span className="login-v2__sec-i">🛡</span><span>При выборе «Запомнить меня» или создании подписки сервер хранит пароли в зашифрованном виде. Для повторного входа он использует доступ из cookie браузера или ссылки подписки.</span></div>
                     <div className="login-v2__sec"><span className="login-v2__sec-i">🗑</span><span>«Выйти» удаляет сохраненный вход, а подписку на календарь — по вашему выбору при выходе.</span></div>
-                    <div className="login-v2__sec"><span className="login-v2__sec-i">📊</span><span>Что мы все-таки храним: анонимный хэш вашего идентификатора (7 дней, счетчик аудитории) и кэш расписания (до 14 дней). Все.</span></div>
+                    <div className="login-v2__sec"><span className="login-v2__sec-i">📊</span><span>Расписание хранится в кэше до 14 дней. Для подсчёта аудитории мы используем хэш идентификатора в течение 7 дней.</span></div>
                     <div className="login-v2__links">
                         <a href="/privacy" target="_blank" rel="noopener noreferrer">🛡 Подробнее о защите данных ↗</a>
                         <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer">⭐ GitHub ↗</a>

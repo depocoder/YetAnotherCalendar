@@ -1,8 +1,9 @@
 import React, { useState, useCallback } from "react";
+import { parseISO } from 'date-fns';
 import "../../style/SimpleDatePicker.scss";
 
 const SimpleDatePicker = ({ setDate, initialDate, disableButtons }) => {
-    const [selectedDate, setSelectedDate] = useState(new Date(initialDate.start));
+    const [selectedDate, setSelectedDate] = useState(() => parseISO(initialDate.start));
 
     const calculateWeekDates = useCallback((date) => {
         const startOfWeek = new Date(date);
