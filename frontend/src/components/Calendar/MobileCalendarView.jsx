@@ -1,4 +1,6 @@
 import React from 'react';
+import { parseISO } from 'date-fns';
+import { netologyDeadline } from '../../utils/netologyDeadline';
 import { formatDateToAMPM } from './LessonTimes';
 import camera from "../../img/camera.png";
 import { getLmsStatus, isTaskDone } from "../../utils/lmsStatus";
@@ -63,51 +65,23 @@ const MobileCalendarView = ({
             });
         });
 
-        // Process Netology deadlines and tasks
-        ['quizzes', 'tasks', 'tests']?.forEach(taskType => {
-            events?.netology?.[taskType]?.forEach(event => {
-                const deadline = new Date(event.deadline);
-                const localDeadlineTime = new Date(deadline.toLocaleString("en-US", {timeZone: userTimezone}));
-                
-                let dayOfWeek = (localDeadlineTime.getDay() + 6) % 7;
-                if (localDeadlineTime.getHours() < 3) {
-                    dayOfWeek = (dayOfWeek + 6) % 7;
-                }
-
+        // A task due just after midnight belongs to the new day, unlike a late class.
+        const tasks = { quizzes: 'quiz', tasks: 'task', tests: 'test', homework: 'homework' };
+        Object.entries(tasks).forEach(([key, type]) => {
+            events?.netology?.[key]?.forEach(event => {
+                const deadline = netologyDeadline(event);
+                if (!deadline) return;
                 allEvents.push({
                     ...event,
-                    type: taskType.slice(0, -1), // quiz, task, test (singular)
-                    startTime: localDeadlineTime,
-                    endTime: localDeadlineTime,
-                    dayOfWeek,
-                    title: event.name || event.title, // Add both name and title for consistency
-                    name: event.name || event.title,   // Ensure name is also available
+                    type,
+                    startTime: deadline.due,
+                    endTime: deadline.due,
+                    dayOfWeek: (deadline.day.getDay() + 6) % 7,
+                    title: event.name || event.title,
+                    name: event.name || event.title,
                     isDeadline: true,
-                    source: 'netology'
+                    source: 'netology',
                 });
-            });
-        });
-
-        // Process Netology homework
-        events?.netology?.homework?.forEach(event => {
-            const deadline = new Date(event.deadline);
-            const localDeadlineTime = new Date(deadline.toLocaleString("en-US", {timeZone: userTimezone}));
-            
-            let dayOfWeek = (localDeadlineTime.getDay() + 6) % 7;
-            if (localDeadlineTime.getHours() < 3) {
-                dayOfWeek = (dayOfWeek + 6) % 7;
-            }
-
-            allEvents.push({
-                ...event,
-                type: 'homework',
-                startTime: localDeadlineTime,
-                endTime: localDeadlineTime,
-                dayOfWeek,
-                title: event.name || event.title, // Add both name and title for consistency
-                name: event.name || event.title,   // Ensure name is also available
-                isDeadline: true,
-                source: 'netology'
             });
         });
 
@@ -159,14 +133,14 @@ const MobileCalendarView = ({
     };
 
     const getCurrentDate = (dayIndex) => {
-        const startDate = new Date(date.start);
+        const startDate = parseISO(date.start);
         const targetDate = new Date(startDate);
         targetDate.setDate(startDate.getDate() + dayIndex);
         return targetDate.getDate().toString().padStart(2, '0');
     };
 
     const getCurrentMonth = (dayIndex) => {
-        const startDate = new Date(date.start);
+        const startDate = parseISO(date.start);
         const targetDate = new Date(startDate);
         targetDate.setDate(startDate.getDate() + dayIndex);
         return (targetDate.getMonth() + 1).toString().padStart(2, '0');
@@ -174,7 +148,7 @@ const MobileCalendarView = ({
 
     const isToday = (dayIndex) => {
         const today = new Date();
-        const startDate = new Date(date.start);
+        const startDate = parseISO(date.start);
         const targetDate = new Date(startDate);
         targetDate.setDate(startDate.getDate() + dayIndex);
         
@@ -183,7 +157,7 @@ const MobileCalendarView = ({
 
     const isPast = (dayIndex) => {
         const today = new Date();
-        const startDate = new Date(date.start);
+        const startDate = parseISO(date.start);
         const targetDate = new Date(startDate);
         targetDate.setDate(startDate.getDate() + dayIndex);
         

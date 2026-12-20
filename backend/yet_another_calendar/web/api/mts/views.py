@@ -1,26 +1,80 @@
 import uuid
-from typing import Annotated
+from typing import Annotated, Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
-from fastapi.responses import RedirectResponse, JSONResponse
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
+from fastapi.responses import RedirectResponse
 from redis.asyncio import ConnectionPool
 
 from yet_another_calendar.settings import settings
 from yet_another_calendar.web.api.auth.utils import verify_tutor_token
 from . import integration
-from .schema import MtsLinkBody, MtsLinkRequest, MtsLinkResponse, MtsRedirectMetrics
+from .schema import MtsLinkBody, MtsLinkPatch, MtsLinkPut, MtsLinkRequest, MtsLinkResponse, MtsLinkSaved
+from .schema import MtsRedirectMetrics
 from ...lifespan import get_redis_pool
 
 router = APIRouter()
+_AUTH_ERRORS: dict[int | str, dict[str, Any]] = {
+    401: {"description": "Invalid tutor token"},
+    403: {"description": "Tutor credentials required"},
+}
+_NOT_FOUND: dict[int | str, dict[str, Any]] = {404: {"description": "No link for this lesson"}}
+_EDIT_ERRORS = {**_AUTH_ERRORS, **_NOT_FOUND}
 
 
-@router.post("/link", summary='save link to webinar')
+@router.post("/link", summary="Create or overwrite a webinar link", responses=_AUTH_ERRORS)
 async def add_link(
         body: MtsLinkBody,
-        redis: ConnectionPool = Depends(get_redis_pool),
-) -> JSONResponse:
+        redis: Annotated[ConnectionPool, Depends(get_redis_pool)],
+        _: Annotated[None, Depends(verify_tutor_token)],
+) -> MtsLinkSaved:
+    """Tutor only. Saving again replaces the address and renews the link lifetime."""
     await integration.save_link(redis, body.lesson_id, str(body.url), body.course)
-    return JSONResponse(content={"status": "ok"})
+    return MtsLinkSaved()
+
+
+@router.get("/link/{lesson_id}", summary="Read a webinar link without following it", responses=_NOT_FOUND)
+async def read_link(
+        lesson_id: uuid.UUID,
+        redis: Annotated[ConnectionPool, Depends(get_redis_pool)],
+) -> MtsLinkBody:
+    """Return the address and course without incrementing the redirect counters."""
+    return await integration.read_link(redis, lesson_id)
+
+
+@router.put("/link/{lesson_id}", summary="Replace a webinar link and course", responses=_EDIT_ERRORS)
+async def replace_link(
+        lesson_id: uuid.UUID,
+        body: MtsLinkPut,
+        redis: Annotated[ConnectionPool, Depends(get_redis_pool)],
+        _: Annotated[None, Depends(verify_tutor_token)],
+) -> MtsLinkBody:
+    """Tutor only. Omit the course to clear it. The original expiration stays in effect."""
+    return await integration.update_link(redis, lesson_id, body)
+
+
+@router.patch("/link/{lesson_id}", summary="Change only the webinar URL", responses=_EDIT_ERRORS)
+async def edit_link_url(
+        lesson_id: uuid.UUID,
+        body: MtsLinkPatch,
+        redis: Annotated[ConnectionPool, Depends(get_redis_pool)],
+        _: Annotated[None, Depends(verify_tutor_token)],
+) -> MtsLinkBody:
+    """Tutor only. Keep the existing course and expiration."""
+    return await integration.update_link(redis, lesson_id, body)
+
+
+@router.delete(
+    "/link/{lesson_id}", summary="Remove a webinar link", responses=_EDIT_ERRORS,
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_link(
+        lesson_id: uuid.UUID,
+        redis: Annotated[ConnectionPool, Depends(get_redis_pool)],
+        _: Annotated[None, Depends(verify_tutor_token)],
+) -> Response:
+    """Tutor only. Remove the address and course while retaining past redirect counts."""
+    await integration.delete_link(redis, lesson_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/links", summary='get links for multiple lesson IDs')
@@ -55,10 +109,10 @@ async def redirect_to_mts(
         redis: ConnectionPool = Depends(get_redis_pool),
 ) -> RedirectResponse:
     try:
-        url = await integration.get_link(redis, lesson_id)
+        link = await integration.read_link(redis, lesson_id)
     except HTTPException:
         # Редирект на 404 страницу фронтенда вместо HTTP 404
         return RedirectResponse(f"{settings.app_domain}/404")
-    # Only a link that exists is a link somebody followed.
-    background_tasks.add_task(integration.count_redirect, redis, lesson_id)
-    return RedirectResponse(url)
+    # Attribute the click to the course that was current when the URL was read.
+    background_tasks.add_task(integration.count_redirect, redis, link)
+    return RedirectResponse(str(link.url))

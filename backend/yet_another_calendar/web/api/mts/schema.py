@@ -1,4 +1,5 @@
 import uuid
+from typing import Literal
 
 from pydantic import BaseModel, Field, HttpUrl
 
@@ -7,13 +8,27 @@ from pydantic import BaseModel, Field, HttpUrl
 COURSE_NAME_LIMIT = 200
 
 
-class MtsLinkBody(BaseModel):
-    lesson_id: uuid.UUID = Field(alias='lessonId')
-    url: HttpUrl
+class MtsLinkPatch(BaseModel, extra="forbid"):
+    """Change the webinar URL without changing the course."""
+
+    url: HttpUrl = Field(examples=["https://webinar.example.org/room/42"])
+
+
+class MtsLinkPut(MtsLinkPatch):
+    """Replace all editable fields. An omitted course clears the attribution."""
+
     # The course this lesson belongs to, remembered so that follow-throughs
     # can be counted per course. Optional: links saved before the metric
     # existed, and lessons Modeus gives no course for, stay unattributed.
     course: str | None = Field(default=None, max_length=COURSE_NAME_LIMIT)
+
+
+class MtsLinkBody(MtsLinkPut, extra="ignore"):
+    lesson_id: uuid.UUID = Field(alias="lessonId")
+
+
+class MtsLinkSaved(BaseModel):
+    status: Literal["ok"] = "ok"
 
 
 class MtsLinkRequest(BaseModel):

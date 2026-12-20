@@ -158,6 +158,7 @@ async def get_calendar(
         cookies: schema.NetologyCookies,
         calendar_id: int | tuple[int, ...],
         body: ModeusTimeBody,
+        *, include_boundary_days: bool = False,
 ) -> schema.SerializedEvents:
     """Get extended calendar for one or more professions."""
     calendar_ids = (calendar_id,) if isinstance(calendar_id, int) else calendar_id
@@ -184,7 +185,9 @@ async def get_calendar(
     seen_homework_ids: set[int] = set()
     seen_webinar_ids: set[int] = set()
     for task in tasks:
-        homework_events, webinars_events = task.result().get_serialized_lessons(body)
+        homework_events, webinars_events = task.result().get_serialized_lessons(
+            body, include_boundary_days=include_boundary_days,
+        )
         for homework in homework_events:
             if homework.id not in seen_homework_ids:
                 seen_homework_ids.add(homework.id)

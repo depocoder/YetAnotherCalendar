@@ -1,6 +1,6 @@
 import React, { useMemo, useState, useEffect } from 'react';
-import { format, startOfDay } from 'date-fns';
-import { utcToZonedTime } from 'date-fns-tz';
+import { format, parseISO } from 'date-fns';
+import { netologyDeadline } from '../../utils/netologyDeadline';
 import { isTaskDone } from '../../utils/lmsStatus';
 import { CheckIcon } from './icons';
 
@@ -49,7 +49,6 @@ const DeadLine = ({ date, events, setSelectedEvent }) => {
         const storedVisibility = localStorage.getItem('deadlinesVisible');
         return storedVisibility !== null ? JSON.parse(storedVisibility) : true;
     });
-    const userTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
     useEffect(() => {
         localStorage.setItem('deadlinesVisible', JSON.stringify(isVisible));
@@ -61,8 +60,10 @@ const DeadLine = ({ date, events, setSelectedEvent }) => {
 
         const processDeadlines = (deadlineEvents, type) => {
             deadlineEvents?.forEach(event => {
-                const deadlineDate = utcToZonedTime(new Date(event.deadline || event.dt_end), userTimezone);
-                const dayKey = format(startOfDay(deadlineDate), 'yyyy-MM-dd');
+                const task = type === 'netology' ? netologyDeadline(event) : null;
+                const due = task?.due || new Date(event.dt_end);
+                if (Number.isNaN(due.getTime())) return;
+                const dayKey = format(task?.day || due, 'yyyy-MM-dd');
 
                 if (!deadlines[dayKey]) {
                     deadlines[dayKey] = [];
@@ -71,7 +72,7 @@ const DeadLine = ({ date, events, setSelectedEvent }) => {
                 const deadline = {
                     ...event,
                     source: type,
-                    isPast: deadlineDate < now,
+                    isPast: due < now,
                 };
                 deadline.isDone = isTaskDone(deadline);
                 deadlines[dayKey].push(deadline);
@@ -82,10 +83,10 @@ const DeadLine = ({ date, events, setSelectedEvent }) => {
         processDeadlines(events?.utmn?.lms_events, 'utmn');
 
         return deadlines;
-    }, [events, userTimezone]);
+    }, [events]);
 
     const monthDays = useMemo(() => {
-        const startDate = new Date(date.start);
+        const startDate = parseISO(date.start);
         return Array.from({ length: 7 }, (_, i) => {
             const currentDate = new Date(startDate);
             currentDate.setDate(startDate.getDate() + i);

@@ -38,11 +38,20 @@ class BulkResponse(BaseModel):
     netology: netology_schema.SerializedEvents
     utmn: UtmnResponse
 
-    def change_timezone(self, timezone_name: str) -> Self:
+    def change_timezone(self, timezone_name: str, *, week: modeus_schema.ModeusTimeBody | None = None) -> Self:
         try:
             timezone = pytz.timezone(timezone_name)
         except pytz.exceptions.UnknownTimeZoneError:
             raise HTTPException(detail="Wrong timezone", status_code=status.HTTP_400_BAD_REQUEST) from None
+        if week is not None:
+            # Compare calendar days for date-only tasks, local instants for exact deadlines.
+            first, last = week.time_min.date(), week.time_max.date()
+            self.netology.homework = [
+                task for task in self.netology.homework if task.deadline is not None
+                and first <= task.deadline.astimezone(
+                    datetime.UTC if task.deadline_is_date_only else timezone,
+                ).date() <= last
+            ]
         for homework in self.netology.homework:
             if homework.deadline:
                 homework.deadline = homework.deadline.astimezone(timezone)

@@ -1,9 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { getServicesHealth } from '../../services/api';
-import { debug } from '../../utils/debug';
+import React, { useEffect, useRef, useState } from 'react';
+import { subscribeToHealth } from '../../services/serviceHealth';
 import '../../style/service-health.scss';
-
-const POLL_INTERVAL_MS = 60 * 1000;
 
 const SERVICE_LABELS = {
     netology: 'Нетология',
@@ -150,25 +147,28 @@ const ServiceRow = ({ service }) => {
 const ServiceHealthIndicator = ({ refreshKey, inline = false }) => {
     const [health, setHealth] = useState(null);
     const [updatedAt, setUpdatedAt] = useState(null);
+    const [transport, setTransport] = useState('');
     const [open, setOpen] = useState(false);
     const rootRef = useRef(null);
     const closeTimerRef = useRef(null);
+    const feedRef = useRef(null);
 
-    const load = useCallback(async () => {
-        try {
-            const data = await getServicesHealth();
+    useEffect(() => {
+        const feed = subscribeToHealth((data, source) => {
             setHealth(data);
+            setTransport(source);
             setUpdatedAt(new Date());
-        } catch (error) {
-            debug.error('Не удалось получить статус сервисов:', error);
-        }
+        });
+        feedRef.current = feed;
+        return () => {
+            feed.close();
+            clearTimeout(closeTimerRef.current);
+        };
     }, []);
 
     useEffect(() => {
-        load();
-        const timer = setInterval(load, POLL_INTERVAL_MS);
-        return () => clearInterval(timer);
-    }, [load, refreshKey]);
+        feedRef.current.refresh();
+    }, [refreshKey]);
 
     // Закрытие по клику вне индикатора и по Escape (актуально для тапа на мобильных)
     useEffect(() => {
@@ -195,6 +195,7 @@ const ServiceHealthIndicator = ({ refreshKey, inline = false }) => {
     };
 
     const scheduleClose = () => {
+        clearTimeout(closeTimerRef.current);
         closeTimerRef.current = setTimeout(() => setOpen(false), 150);
     };
 
@@ -226,7 +227,7 @@ const ServiceHealthIndicator = ({ refreshKey, inline = false }) => {
                 <div className="service-health__header">
                     <span className="service-health__title">Состояние сервисов</span>
                     <span className="service-health__updated">
-                        {updatedAt ? `обновлено в ${formatTime(updatedAt)}` : 'загружаем…'}
+                        {updatedAt ? `${transport} · ${formatTime(updatedAt)}` : 'загружаем…'}
                     </span>
                 </div>
                 {health ? (
