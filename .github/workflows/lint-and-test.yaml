@@ -63,7 +63,7 @@ jobs:
         id: coverage
         uses: MishaKav/pytest-coverage-comment@4cfb48edc8f875ac019afdcfd97c48d78ad2b723 # v1.13.1
         with:
-          hide-comment: ${{ github.base_ref == 'main' || github.event.pull_request.head.repo.fork }}
+          hide-comment: ${{ github.event_name != 'pull_request' || github.base_ref == 'main' || github.event.pull_request.head.repo.full_name != github.repository }}
           pytest-coverage-path: ./pytest-coverage.txt
           junitxml-path: ./pytest.xml
           coverage-path-prefix: backend/
