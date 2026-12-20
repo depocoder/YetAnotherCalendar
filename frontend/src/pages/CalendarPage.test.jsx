@@ -144,7 +144,7 @@ test.each([true, false])('an LMS outage keeps the other events and describes cac
     render(<BrowserRouter><CalendarPage /></BrowserRouter>);
     expect(await screen.findByText(fromCache ? /могут быть неактуальны/ : /данных нет/)).toBeInTheDocument();
     const table = within(screen.getByRole('table'));
-    expect(table.getByText('Архитектура')).toBeInTheDocument();
+    expect(await table.findByText('Архитектура')).toBeInTheDocument();
     expect(table.getByText('Вебинар по API')).toBeInTheDocument();
     expect(screen.queryAllByText('Модуль LMS')).toHaveLength(fromCache ? 1 : 0);
 
