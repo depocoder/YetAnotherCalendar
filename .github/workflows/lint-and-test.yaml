@@ -9,8 +9,10 @@ on:
   pull_request:
     types:
       - opened
+      - reopened
       - synchronize
     branches:
+      - main
       - 'feature/**'
       - 'fix/**'
     paths-ignore:
@@ -22,21 +24,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Configure UV
-        run: |
-          curl -LsSf https://astral.sh/uv/install.sh | sh
-          echo "$HOME/.local/bin" >> $GITHUB_PATH
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          python-version: "3.13.18"
+          cache-dependency-glob: backend/uv.lock
 
       - name: Install Python and dependencies
-        run: uv sync --project backend --frozen
+        run: uv sync --project backend --locked
 
       - name: Run linters
         run: |
           cd backend
-          uv run ruff --config=pyproject.toml check yet_another_calendar
-          uv run mypy --config-file=pyproject.toml yet_another_calendar
+          uv run --locked ruff --config=pyproject.toml check yet_another_calendar
+          uv run --locked mypy --config-file=pyproject.toml yet_another_calendar
 
       - name: Run tests
         id: tests
@@ -46,9 +50,9 @@ jobs:
           YET_ANOTHER_CALENDAR_DEBUG: 'false'
           YET_ANOTHER_CALENDAR_MODEUS_USERNAME: 'test'
           YET_ANOTHER_CALENDAR_MODEUS_PASSWORD: 'test'
-          YET_ANOTHER_CALENDAR_TUTOR_SECRET_KEY: 'test'
+          YET_ANOTHER_CALENDAR_TUTOR_SECRET_KEY: 'test-only-key-for-yac-unit-tests-32'
         run: |
-            uv run pytest --junitxml=../pytest.xml \
+            uv run --locked pytest --junitxml=../pytest.xml \
               --cov-report=term-missing:skip-covered \
               --cov-fail-under=80 \
               --cov=yet_another_calendar/web \
@@ -57,18 +61,45 @@ jobs:
       - name: Pytest coverage comment
         if: ${{ always() && steps.tests.outcome != 'skipped' }}
         id: coverage
-        uses: MishaKav/pytest-coverage-comment@main
+        uses: MishaKav/pytest-coverage-comment@4cfb48edc8f875ac019afdcfd97c48d78ad2b723 # v1.13.1
         with:
+          hide-comment: ${{ github.base_ref == 'main' || github.event.pull_request.head.repo.fork }}
           pytest-coverage-path: ./pytest-coverage.txt
           junitxml-path: ./pytest.xml
           coverage-path-prefix: backend/
-      
-      # - name: Update README
-      #   run: |
-      #     sed -i '/<!-- Pytest Coverage Comment:Begin -->/,/<!-- Pytest Coverage Comment:End -->/c\<!-- Pytest Coverage Comment:Begin -->\n${{ steps.coverage.outputs.coverageHtml }}\n<!-- Pytest Coverage Comment:End -->' ./backend/README.md
 
-      # - name: Commit changes
-      #   uses: stefanzweifel/git-auto-commit-action@v5
-      #   with:
-      #     commit_message: 'docs: update coverage badge'
-      #     file_pattern: backend/README.md
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.24.0"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --include=dev
+      - run: npm run lint
+      - run: npm test -- --watchAll=false --runInBand
+      - run: npm run build
+
+  containers:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check backend image without development packages
+        run: |
+          docker build -t yac-api:test ./backend
+          docker run --rm \
+            -e YET_ANOTHER_CALENDAR_ENVIRONMENT=pytest \
+            -e YET_ANOTHER_CALENDAR_MODEUS_USERNAME=test \
+            -e YET_ANOTHER_CALENDAR_MODEUS_PASSWORD=test \
+            -e YET_ANOTHER_CALENDAR_TUTOR_SECRET_KEY=test-only-key-for-yac-unit-tests-32 \
+            yac-api:test python -c "from yet_another_calendar.web.application import get_app; assert '/api/health' in get_app().openapi()['paths']"
+      - name: Check frontend image and Nginx configuration
+        run: |
+          docker build -t yac-web:test ./frontend
+          docker run --rm yac-web:test nginx -t
