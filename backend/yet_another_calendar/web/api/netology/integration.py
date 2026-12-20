@@ -1,6 +1,5 @@
 """Netology API implementation."""
 import asyncio
-from collections import defaultdict
 from typing import Any
 
 import httpx
@@ -177,7 +176,7 @@ async def get_calendar(
                 continue
             raise id_set
         program_ids |= id_set
-    serialized_events = defaultdict(list)
+    serialized_events = schema.SerializedEvents(homework=[], webinars=[])
     tasks = []
     async with asyncio.TaskGroup() as tg:
         for program_id in program_ids:
@@ -191,9 +190,9 @@ async def get_calendar(
         for homework in homework_events:
             if homework.id not in seen_homework_ids:
                 seen_homework_ids.add(homework.id)
-                serialized_events['homework'].append(homework)
+                serialized_events.homework.append(homework)
         for webinar in webinars_events:
             if webinar.id not in seen_webinar_ids:
                 seen_webinar_ids.add(webinar.id)
-                serialized_events['webinars'].append(webinar)
-    return schema.SerializedEvents.model_validate(serialized_events)
+                serialized_events.webinars.append(webinar)
+    return serialized_events

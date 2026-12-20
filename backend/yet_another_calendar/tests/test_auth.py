@@ -93,7 +93,7 @@ class TestAuthUtils:
     def test_verify_tutor_token_invalid_signature(self) -> None:
         """Test token verification with invalid signature."""
         payload = {"exp": datetime.now(UTC) + timedelta(seconds=3600), "sub": "tutor"}
-        token = jwt.encode(payload, "wrong_secret", algorithm="HS256")
+        token = jwt.encode(payload, "wrong-test-key-with-at-least-32-bytes", algorithm="HS256")
         credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
         
         with pytest.raises(HTTPException) as exc_info:
@@ -370,7 +370,7 @@ class TestAuthViews:
         """Test tutor login with validation errors."""
         response = await client.post("/api/auth/tutor/login", json={})
         
-        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         error_details = response.json()["detail"]
         assert len(error_details) == 1
         assert error_details[0]["loc"] == ["body", "password"]

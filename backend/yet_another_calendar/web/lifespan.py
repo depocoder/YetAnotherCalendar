@@ -61,7 +61,7 @@ async def lifespan_setup(
     try:
         yield
     finally:
-        await redis.close()
+        await redis.aclose()
 
 
 async def get_redis_pool(

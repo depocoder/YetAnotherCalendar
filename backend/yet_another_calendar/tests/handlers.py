@@ -23,7 +23,7 @@ def get_httpx_response(
     if fixture_path is None:
         return httpx.Response(status_code, json=body, headers=headers)
 
-    with open(fixture_path) as f:
+    with open(fixture_path, encoding="utf-8") as f:
         if ".json" in str(fixture_path):
             response_json = json.load(f)
             return httpx.Response(status_code, json=response_json, headers=headers)

@@ -39,7 +39,7 @@ def _fixture(name: str) -> Any:
 
 def _token(expires_in: datetime.timedelta = datetime.timedelta(hours=24)) -> str:
     expires = datetime.datetime.now(tz=datetime.UTC) + expires_in
-    return jwt.encode({"person_id": PERSON_ID, "exp": int(expires.timestamp())}, "secret", algorithm="HS256")
+    return jwt.encode({"person_id": PERSON_ID, "exp": int(expires.timestamp())}, "x" * 32, algorithm="HS256")
 
 
 PERSONS = {"_embedded": {"persons": [{"id": PERSON_ID}], "students": [

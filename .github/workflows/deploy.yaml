@@ -29,15 +29,15 @@ env:
 
 jobs:
   lint-test:
-    uses: depocoder/YetAnotherCalendar/.github/workflows/lint-and-test.yaml@main
+    uses: ./.github/workflows/lint-and-test.yaml
 
   build:
     runs-on: ubuntu-latest
     needs: [ lint-test ]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Login with Github Container registry
-        uses: docker/login-action@v2
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY_URL }}
           username: ${{ env.REGISTRY_USERNAME }}
@@ -72,7 +72,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [ build ]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: 'command -v ssh-agent >/dev/null || ( apt-get update -y && apt-get install openssh-client -y )'
       - name: Set up SSH private key.
         run: eval "$(ssh-agent -s)"

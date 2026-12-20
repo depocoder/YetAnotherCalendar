@@ -42,7 +42,8 @@ async def get_post_url(session: AsyncClient, token_length: int = 16) -> URL:
         "nonce": token_hex(token_length),
         "state": token_hex(token_length),
     }
-    response = await session.get(auth_url, params=auth_data, follow_redirects=True)
+    # HTTPX 0.28+ replaces the login URL query when passed params=.
+    response = await session.get(URL(auth_url).copy_merge_params(auth_data), follow_redirects=True)
     post_url = response.url
     if post_url is None:
         raise HTTPException(detail=f"Modeus error. Can't get post_url. Response: {response.text}",

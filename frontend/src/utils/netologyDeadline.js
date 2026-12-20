@@ -1,5 +1,5 @@
 import { format, parseISO } from 'date-fns';
-import { zonedTimeToUtc } from 'date-fns-tz';
+import { fromZonedTime } from 'date-fns-tz';
 
 // Старый кэш без флага кодировал дату из заголовка как полночь UTC.
 // Явный false отличает от неё точный срок, в том числе в полночь.
@@ -16,7 +16,7 @@ export function netologyDeadline(event) {
     const date = iso.slice(0, 10);
     return {
         day: parseISO(date),
-        due: zonedTimeToUtc(date + 'T23:59:59', 'Europe/Moscow'),
+        due: fromZonedTime(date + 'T23:59:59', 'Europe/Moscow'),
         dateOnly,
     };
 }

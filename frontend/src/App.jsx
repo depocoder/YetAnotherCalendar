@@ -11,7 +11,6 @@ import NotFoundPage from './pages/NotFoundPage';
 import PrivateRoute from "./elements/PrivateRoute";
 import TutorPrivateRoute from "./elements/TutorPrivateRoute";
 import { ToastContainer } from 'react-toastify';
-import 'react-toastify/dist/ReactToastify.css';
 
 const App = () => {
     // const [authData, setAuthData] = useState({

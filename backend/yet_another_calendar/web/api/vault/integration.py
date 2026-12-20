@@ -265,7 +265,8 @@ async def get_modeus_token(
     key = MODEUS_TOKEN_KEY.format(vault_id=vault_id)
     now = datetime.datetime.now(tz=datetime.UTC)
     if not force and (cached := await redis.get(key)):
-        nonce, _, ciphertext = bytes(cached).decode().partition(".")
+        value = cached.decode() if isinstance(cached, bytes) else cached
+        nonce, _, ciphertext = value.partition(".")
         try:
             token = AESGCM(dek).decrypt(base64.b64decode(nonce), base64.b64decode(ciphertext), None).decode()
         except (InvalidTag, ValueError):

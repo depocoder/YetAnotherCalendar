@@ -289,7 +289,7 @@ def test_create_ics_event_ok(sample_datetime) -> None:
     description = "Algebra and Linear Equations"
     url = "https://example.com/classroom"
 
-    event = integration.create_ics_event(title, start, end, lesson_id, description, url)
+    event = integration.create_ics_event(title, start, end, lesson_id, description=description, url=url)
 
     assert event['SUMMARY'] == title
     assert event['LOCATION'] == url

@@ -145,7 +145,7 @@ async def create_subscription(
     vault_integration.require_pepper()
     if request.netology is None or request.lxp is None or request.modeus_person_id is None:
         raise HTTPException(
-            detail="Credentials are required", status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Credentials are required", status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         )
     creds = vault_schema.EncryptedCreds(netology=request.netology, lxp=request.lxp)
     # Fail fast with upstream 401 before storing anything. Sequential on

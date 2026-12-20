@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
+import { parseISO } from 'date-fns';
+import { formatInTimeZone } from 'date-fns-tz';
 import {
     getDayEvents, getModeusProfiles, saveLinkToEvent, updateLinkToEvent, deleteLinkFromEvent,
     getTutorTokenFromLocalStorage, getMtsLinks, getWeeklyUsersCount, getLinkRedirectMetrics
@@ -17,6 +19,8 @@ import { debug } from '../utils/debug';
 // Числа в бейджах статистики: 1 234 вместо 1234.
 const formatCount = (value) => (value ?? 0).toLocaleString('ru-RU');
 
+const formatMessageTime = start => start ? formatInTimeZone(start, 'Europe/Moscow', 'HH:mm') : '00:00';
+
 const ModeusDaySchedulePage = () => {
     const navigate = useNavigate();
     const requestTutorLogin = useCallback((message) => {
@@ -24,7 +28,7 @@ const ModeusDaySchedulePage = () => {
         toast.error(message);
         navigate('/admin/login', { replace: true });
     }, [navigate]);
-    const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
+    const [selectedDate, setSelectedDate] = useState(() => formatInTimeZone(new Date(), 'Europe/Moscow', 'yyyy-MM-dd'));
     const [selectedYear, setSelectedYear] = useState(() => {
         try {
             const saved = localStorage.getItem('modeusSelectedYear');
@@ -381,7 +385,7 @@ const ModeusDaySchedulePage = () => {
     };
 
     const formatDate = (dateString) => {
-        return new Date(dateString).toLocaleDateString('ru-RU', {
+        return parseISO(dateString).toLocaleDateString('ru-RU', {
             day: 'numeric',
             month: 'long',
             year: 'numeric'
@@ -389,7 +393,7 @@ const ModeusDaySchedulePage = () => {
     };
 
     const formatDateForMessage = (dateString) => {
-        const date = new Date(dateString);
+        const date = parseISO(dateString);
         const months = [
             'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
             'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'
@@ -540,7 +544,7 @@ const ModeusDaySchedulePage = () => {
             if (group.isConsecutive && group.events.length > 1) {
                 // Consecutive/grouped time slots
                 const timeSlots = group.events
-                    .map(e => formatTime(e.start || '00:00'))
+                    .map(e => formatMessageTime(e.start))
                     .join(' и ');
                 
                 const teachers = [...new Set(
@@ -580,7 +584,7 @@ const ModeusDaySchedulePage = () => {
             } else {
                 // Individual events
                 for (const event of group.events) {
-                    const timeStr = `**${formatTime(event.start || '00:00')} (мск)**`;
+                    const timeStr = `**${formatMessageTime(event.start)} (мск)**`;
                     const link = linkFor(event);
                     const teacherName = formatTeacherName(getEventProperty(event, 'teacher_full_name'));
                     

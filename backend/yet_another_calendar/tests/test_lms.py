@@ -132,7 +132,8 @@ async def test_get_courses_ok(lms_bad_client) -> None:
     user = schema.User(id=1, token="token_12345")
     with patch("yet_another_calendar.web.api.lms.integration.send_request",
                new_callable=AsyncMock) as mock_send:
-        mock_send.return_value = json.load(open(settings.test_parent_path / "fixtures/courses_schema_lms.json"))
+        with (settings.test_parent_path / "fixtures/courses_schema_lms.json").open(encoding="utf-8") as f:
+            mock_send.return_value = json.load(f)
         response = await integration.get_courses(user)
 
     assert len(response) == 5
@@ -157,8 +158,8 @@ async def test_get_extended_courses_ok(lms_bad_client) -> None:
 
     with patch("yet_another_calendar.web.api.lms.integration.send_request",
                new_callable=AsyncMock) as mock_send:
-        mock_send.return_value = json.load(open(settings.test_parent_path /
-                                                "fixtures/extended_courses_schema_lms.json"))
+        with (settings.test_parent_path / "fixtures/extended_courses_schema_lms.json").open(encoding="utf-8") as f:
+            mock_send.return_value = json.load(f)
         response = await integration.get_extended_course(user, 1)
 
     assert len(response) == 2

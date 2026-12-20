@@ -300,7 +300,7 @@ def test_normalize_calendar_ids() -> None:
 
 @pytest.mark.asyncio
 async def test_courses_response_schema() -> None:
-    with open(settings.test_parent_path / "fixtures/course_response_schema.json") as f:
+    with open(settings.test_parent_path / "fixtures/course_response_schema.json", encoding="utf-8") as f:
         programs_json = json.load(f)
 
     courses_response = schema.CoursesResponse.model_validate(programs_json)
@@ -474,7 +474,7 @@ async def test_calendar_response_methods(desc: str,
                                          time_max: datetime.datetime,
                                          expected_tasks: list[str | None],
                                          expected_webinars: list[str | None]) -> None:
-    with open(settings.test_parent_path / "fixtures/filter_lessons.json") as f:
+    with open(settings.test_parent_path / "fixtures/filter_lessons.json", encoding="utf-8") as f:
         lessons = json.load(f)
 
     program = schema.NetologyProgram(
@@ -496,7 +496,7 @@ async def test_calendar_response_methods(desc: str,
 
 @pytest.mark.asyncio
 async def test_extended_lesson_response_methods() -> None:
-    with open(settings.test_parent_path / "fixtures/extended_lessons.json") as f:
+    with open(settings.test_parent_path / "fixtures/extended_lessons.json", encoding="utf-8") as f:
         lessons = json.load(f)
 
     extended_lesson_response = schema.ExtendedLessonResponse.model_validate({

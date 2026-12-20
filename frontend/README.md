@@ -49,7 +49,7 @@ Modern, responsive React frontend for YetAnotherCalendar with **MAJOR BETA** mob
 ## 🏗️ Architecture
 
 ### Frontend Stack
-- **⚛️ React 18**: Modern React with hooks and functional components
+- **⚛️ React 19** with hooks and functional components
 - **🎨 SCSS**: Advanced CSS preprocessing with variables and mixins
 - **📅 Flatpickr**: Customizable date picker with internationalization
 - **🍞 React Toastify**: Toast notification system
@@ -87,7 +87,7 @@ src/
 ## 🚀 Getting Started
 
 ### Prerequisites
-- Node.js 16+ and npm
+- Node.js 24 LTS and npm 11
 - Backend API running on port 8000
 
 ### Installation
@@ -100,7 +100,7 @@ src/
 
 2. **Install dependencies:**
    ```bash
-   npm install
+   npm ci
    ```
 
 3. **Configure environment:**
@@ -169,7 +169,7 @@ REACT_APP_VERSION=$npm_package_version         # App version display
 
 ```bash
 npm test                    # Run test suite
-npm run test:coverage       # Run tests with coverage report
+npm test -- --coverage --watchAll=false
 ```
 
 ## 📈 Performance

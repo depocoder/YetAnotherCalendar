@@ -6,6 +6,7 @@ from typing import Any
 from fastapi import HTTPException
 from redis.asyncio import ConnectionPool, Redis
 from redis.asyncio.client import Pipeline
+from redis.utils import str_if_bytes
 from starlette import status
 from loguru import logger
 
@@ -56,7 +57,7 @@ async def read_link(redis_pool: ConnectionPool, lesson_id: uuid.UUID) -> MtsLink
         url, course = await redis.mget([_key(lesson_id), _course_key(lesson_id)])
     if not url:
         raise _missing_link()
-    return MtsLinkBody.model_validate({"lessonId": lesson_id, "url": url.decode(), "course": course})
+    return MtsLinkBody.model_validate({"lessonId": lesson_id, "url": str_if_bytes(url), "course": course})
 
 
 async def get_link(redis_pool: ConnectionPool, lesson_id: uuid.UUID) -> str:
@@ -74,7 +75,7 @@ async def update_link(
         if ttl in {-2, 0}:
             raise _missing_link()
         course = body.course if isinstance(body, MtsLinkPut) else await pipe.get(course_key)
-        link = MtsLinkBody(lessonId=lesson_id, url=body.url, course=course or None)
+        link = MtsLinkBody(lessonId=lesson_id, url=body.url, course=str_if_bytes(course) if course else None)
         pipe.multi()
         pipe.set(key, str(link.url), keepttl=True)
         if isinstance(body, MtsLinkPut):
@@ -102,7 +103,7 @@ async def get_course(redis_pool: ConnectionPool, lesson_id: uuid.UUID) -> str | 
     """The course a lesson belongs to, if it was known when the link was saved."""
     async with Redis(connection_pool=redis_pool) as redis:
         course = await redis.get(_course_key(lesson_id))
-    return course.decode() if course else None
+    return str_if_bytes(course) if course else None
 
 
 async def get_links(redis_pool: ConnectionPool, lesson_ids: list[uuid.UUID]) -> dict[str, str]:
@@ -114,7 +115,7 @@ async def get_links(redis_pool: ConnectionPool, lesson_ids: list[uuid.UUID]) -> 
         result = {}
         for lesson_id, url in zip(lesson_ids, urls, strict=False):
             if url:
-                result[str(lesson_id)] = url.decode()
+                result[str(lesson_id)] = str_if_bytes(url)
 
         return result
 

@@ -1,7 +1,7 @@
 import React, {useEffect, useState, useCallback} from 'react';
 import camera from "../../img/camera.png";
 //import {formatHours} from "../../utils/dateUtils";
-import { utcToZonedTime } from 'date-fns-tz';
+import { toZonedTime } from 'date-fns-tz';
 import { debug } from '../../utils/debug';
 import LessonMarks from './LessonMarks';
 
@@ -124,8 +124,8 @@ const TimeSlotRow = ({ timeSlot, index, weekDays, selectedEvent, setSelectedEven
     const slotStartDate = new Date(Date.UTC(2024, 0, 1, ...slotStartRaw.split(':')));
     const slotEndDate = new Date(Date.UTC(2024, 0, 1, ...slotEndRaw.split(':')));
 
-    const slotStartLocal = utcToZonedTime(slotStartDate, userTimezone);
-    const slotEndLocal = utcToZonedTime(slotEndDate, userTimezone);
+    const slotStartLocal = toZonedTime(slotStartDate, userTimezone);
+    const slotEndLocal = toZonedTime(slotEndDate, userTimezone);
 
     const slotStartMinutesUTC = parseTime(slotStartRaw);
     const slotEndMinutesUTC = parseTime(slotEndRaw);
@@ -165,7 +165,7 @@ const LessonTimes = ({ events, selectedEvent, setSelectedEvent }) => {
         const processEvent = (event, type) => {
             const startUTC = new Date(event.start || event.starts_at);
             const endUTC = new Date(event.end || event.ends_at);
-            const localDate = utcToZonedTime(startUTC, userTimezone);
+            const localDate = toZonedTime(startUTC, userTimezone);
 
             let dayOfWeek = (localDate.getDay() + 6) % 7; // Понедельник — 0
             if (localDate.getHours() < 3) {
@@ -174,8 +174,8 @@ const LessonTimes = ({ events, selectedEvent, setSelectedEvent }) => {
 
             const processedEvent = {
                 ...event,
-                startTime: utcToZonedTime(startUTC, userTimezone),
-                endTime: utcToZonedTime(endUTC, userTimezone),
+                startTime: toZonedTime(startUTC, userTimezone),
+                endTime: toZonedTime(endUTC, userTimezone),
                 startMinutesUTC: startUTC.getUTCHours() * 60 + startUTC.getUTCMinutes(),
                 endMinutesUTC: endUTC.getUTCHours() * 60 + endUTC.getUTCMinutes(),
                 type,

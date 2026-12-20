@@ -5,7 +5,7 @@ from typing import Any
 import json
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import UJSONResponse
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.exceptions import RequestValidationError
 from httpx import HTTPError, ConnectTimeout, HTTPStatusError
@@ -84,7 +84,7 @@ async def request_validation_exception_handler(request: Request, exc: RequestVal
         errors = json.loads(json.dumps(exc.errors()))
     except TypeError:
         errors = str(exc.errors())
-    return UJSONResponse(
+    return JSONResponse(
             status_code=422,
             content={"detail": errors},
             )
@@ -103,7 +103,6 @@ def get_app() -> FastAPI:
         docs_url=None,
         redoc_url=None,
         openapi_url="/api/openapi.json",
-        default_response_class=UJSONResponse,
     )
 
     if settings.rollbar_token:

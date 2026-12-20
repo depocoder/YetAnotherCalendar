@@ -402,7 +402,8 @@ async def test_refresh_keeps_cached_part_of_failed_service(upstreams: SimpleName
     upstreams.netology.return_value = netology_schema.SerializedEvents(homework=[], webinars=[])
 
     refreshed = await integration.refresh_events(
-        BODY, LMS_USER, CALENDAR_ID, COOKIES, "Europe/Moscow", "jwt", PERSON_ID,
+        BODY, LMS_USER, CALENDAR_ID, COOKIES,
+        timezone="Europe/Moscow", modeus_jwt_token="jwt", person_id=PERSON_ID,
     )
 
     assert refreshed.utmn.lms_events[0].id == LMS_EVENT.id

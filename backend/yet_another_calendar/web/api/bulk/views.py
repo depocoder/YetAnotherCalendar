@@ -33,6 +33,7 @@ async def get_calendar(
         background_tasks: BackgroundTasks,
         redis: Annotated[ConnectionPool, Depends(get_redis_pool)],
         response: Response,
+        *,
         calendar_id: Annotated[
             int | tuple[int, ...], Depends(netology_schema.get_calendar_ids_from_query),
         ] = settings.netology_default_course_id,
@@ -87,6 +88,7 @@ async def refresh_calendar(
         cookies: Annotated[netology_schema.NetologyCookies, Depends(netology_schema.get_cookies_from_headers)],
         donor_token: Annotated[str, Depends(modeus_integration.get_donor_token)],
         modeus_person_id: Annotated[str, Header()],
+        *,
         calendar_id: Annotated[
             int | tuple[int, ...], Depends(netology_schema.get_calendar_ids_from_query),
         ] = settings.netology_default_course_id,
@@ -96,7 +98,8 @@ async def refresh_calendar(
     Refresh events in redis.
     """
     return await integration.refresh_events(
-        body, lms_user, calendar_id, cookies, time_zone, donor_token, modeus_person_id,
+        body, lms_user, calendar_id, cookies,
+        timezone=time_zone, modeus_jwt_token=donor_token, person_id=modeus_person_id,
     )
 
 
@@ -107,6 +110,7 @@ async def export_ics(
         cookies: Annotated[netology_schema.NetologyCookies, Depends(netology_schema.get_cookies_from_headers)],
         donor_token: Annotated[str, Depends(modeus_integration.get_donor_token)],
         modeus_person_id: Annotated[str, Header()],
+        *,
         calendar_id: Annotated[
             int | tuple[int, ...], Depends(netology_schema.get_calendar_ids_from_query),
         ] = settings.netology_default_course_id,
