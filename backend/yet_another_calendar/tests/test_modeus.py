@@ -30,6 +30,22 @@ async def test_get_post_url_ok(modeus_client) -> None:
 
 
 @pytest.mark.asyncio
+async def test_login_preserves_query_from_modeus_config() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == settings.modeus_login_part:
+            return httpx.Response(200, json={"wso": {
+                "clientId": "calendar", "loginUrl": "/login?tenant=utmn&client_id=old",
+            }})
+        assert request.url.path == "/login"
+        assert request.url.params["tenant"] == "utmn"
+        assert request.url.params.get_list("client_id") == ["calendar"]
+        return httpx.Response(200)
+
+    async with httpx.AsyncClient(base_url="https://modeus.test", transport=httpx.MockTransport(handle)) as client:
+        await integration.get_post_url(client)
+
+
+@pytest.mark.asyncio
 async def test_get_auth_form_bad_request(modeus_bad_client) -> None:
     with patch("yet_another_calendar.web.api.modeus.integration.get_post_url",
                return_value="https://fs.utmn.ru/bad-request"):

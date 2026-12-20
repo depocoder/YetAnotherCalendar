@@ -10,7 +10,7 @@ import pytest
 from fakeredis import FakeServer
 from fakeredis.aioredis import FakeConnection
 from fastapi import FastAPI, Request, BackgroundTasks
-from httpx import AsyncClient
+from httpx import ASGITransport, AsyncClient
 from redis.asyncio import ConnectionPool
 
 from yet_another_calendar.web.application import get_app
@@ -79,7 +79,7 @@ async def client(
     :yield: client for the app.
     """
     # Match production HTTPS so Secure cookies are sent when debug is disabled.
-    async with AsyncClient(app=fastapi_app, base_url="https://test", timeout=2.0) as ac:
+    async with AsyncClient(transport=ASGITransport(app=fastapi_app), base_url="https://test", timeout=2.0) as ac:
         yield ac
 
 
@@ -172,14 +172,14 @@ async def lms_bad_client():
 def bulk_fixture_data():
     """Fixture that loads the bulk test data."""
     import json
-    with open(settings.test_parent_path / "fixtures/bulk_fixture.json") as f:
+    with open(settings.test_parent_path / "fixtures/bulk_fixture.json", encoding="utf-8") as f:
         return json.load(f)
 
 
 @pytest.fixture
 def bulk_fixture_content():
     """Fixture that loads the bulk test data as raw JSON string."""
-    with open(settings.test_parent_path / "fixtures/bulk_fixture.json") as f:
+    with open(settings.test_parent_path / "fixtures/bulk_fixture.json", encoding="utf-8") as f:
         return f.read()
 
 

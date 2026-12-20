@@ -12,7 +12,7 @@ env = Env()
 env.read_env()
 
 
-class LogLevel(str, enum.Enum):
+class LogLevel(enum.StrEnum):
     """Possible log levels."""
 
     NOTSET = "NOTSET"

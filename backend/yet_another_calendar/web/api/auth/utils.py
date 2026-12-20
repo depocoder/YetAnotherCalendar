@@ -11,7 +11,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from yet_another_calendar.settings import settings
 
-security = HTTPBearer()
+security = HTTPBearer(auto_error=False)
 
 CALENDAR_COOKIE = "yac_calendar"
 CALENDAR_AUDIENCE = "calendar-cache"
@@ -53,8 +53,11 @@ def create_access_token() -> str:
     return jwt.encode(to_encode, settings.tutor_secret_key, algorithm="HS256")
 
 
-def verify_tutor_token(credentials: Annotated[HTTPAuthorizationCredentials, Depends(security)]) -> None:
+def verify_tutor_token(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(security)]) -> None:
     """Verify tutor JWT token."""
+    # The tutor API distinguishes missing credentials (403) from an invalid token (401).
+    if credentials is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authenticated")
     try:
         payload = jwt.decode(credentials.credentials, settings.tutor_secret_key, algorithms=["HS256"])
         if payload.get("sub") != "tutor":

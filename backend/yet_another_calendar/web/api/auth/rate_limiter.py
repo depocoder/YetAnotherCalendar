@@ -26,7 +26,7 @@ class LoginRateLimiter:
             if cached_data is None:
                 attempts_data = {"count": 0, "locked_until": 0}
             else:
-                attempts_data = json.loads(cached_data.decode())
+                attempts_data = json.loads(cached_data)
 
             current_time = time.time()
 
@@ -58,7 +58,7 @@ class LoginRateLimiter:
             if cached_data is None:
                 attempts_data = {"count": 0, "locked_until": 0}
             else:
-                attempts_data = json.loads(cached_data.decode())
+                attempts_data = json.loads(cached_data)
 
             attempts_data["count"] += 1
             current_time = time.time()

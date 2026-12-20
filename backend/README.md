@@ -36,7 +36,7 @@ better user experience. It combines multiple educational platforms into a single
 
 ### Prerequisites
 
-- Python 3.13.7+
+- Python 3.13.7 or later in the 3.13 series
 - Docker and Docker Compose (optional)
 
 ### Installation
@@ -51,10 +51,10 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 
 # Clone the repository
 git clone https://github.com/depocoder/YetAnotherCalendar.git
-cd YetAnotherCalendar
+cd YetAnotherCalendar/backend
 
 # Install dependencies
-uv sync
+uv sync --locked
 
 # Create environment file
 cp .env.dist .env

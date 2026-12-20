@@ -182,7 +182,7 @@ class TestMtsViews:
         """
         response = await client.post("/api/mts/link", json=payload, headers=tutor_headers())
 
-        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         error_details = response.json()["detail"]
         assert len(error_details) == 1
         assert error_details[0]["loc"] == list(error_loc)
@@ -221,7 +221,7 @@ class TestMtsViews:
         """
         response = await client.get("/api/mts/this-is-not-a-uuid", follow_redirects=False)
 
-        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         error_details = response.json()["detail"]
         assert error_details[0]["loc"] == ["path", "lesson_id"]
         assert "Input should be a valid UUID, invalid character" in error_details[0]["msg"]

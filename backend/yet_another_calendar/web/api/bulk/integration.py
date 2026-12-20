@@ -92,7 +92,7 @@ async def save_user_was_there(
 
 
 def create_ics_event(title: str, starts_at: datetime.datetime, ends_at: datetime.datetime,
-                     lesson_id: Any, description: str | None = None,
+                     lesson_id: Any, *, description: str | None = None,
                      url: str | None = None) -> icalendar.Event:
     event = icalendar.Event()
     dt_now = datetime.datetime.now()
@@ -348,6 +348,7 @@ async def get_calendar(
         body: modeus_schema.ModeusTimeBody,
         calendar_id: int | tuple[int, ...],
         person_id: str,
+        *,
         lms_user: lms_schema.User,
         cookies: netology_schema.NetologyCookies,
         modeus_jwt_token: str | None,
@@ -455,6 +456,7 @@ async def refresh_events(
         lms_user: lms_schema.User,
         calendar_id: int | tuple[int, ...],
         cookies: netology_schema.NetologyCookies,
+        *,
         timezone: str,
         modeus_jwt_token: str,
         person_id: str,
