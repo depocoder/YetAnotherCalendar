@@ -1,14 +1,29 @@
 import axios from 'axios';
-import { saveLinkToEvent, updateLinkToEvent, deleteLinkFromEvent, getMtsLinks } from './api';
+import { saveLinkToEvent, updateLinkToEvent, deleteLinkFromEvent, getMtsLinks, getYandexCalendars, saveYandexCalendars } from './api';
 
 jest.mock('axios', () => ({
-    post: jest.fn(), put: jest.fn(), patch: jest.fn(), delete: jest.fn(),
+    get: jest.fn(), post: jest.fn(), put: jest.fn(), patch: jest.fn(), delete: jest.fn(),
     interceptors: {response: {use: jest.fn()}},
 }));
 
 beforeEach(() => {
     jest.clearAllMocks();
     localStorage.clear();
+});
+
+test('calendar configuration always requires tutor authorization', async () => {
+    await expect(getYandexCalendars()).resolves.toMatchObject({status: 401});
+    await expect(saveYandexCalendars({})).resolves.toMatchObject({status: 401});
+    expect(axios.get).not.toHaveBeenCalled();
+    expect(axios.put).not.toHaveBeenCalled();
+    localStorage.setItem('tutorToken', 'test-tutor');
+    const endpoint = expect.stringMatching(/\/api\/mts\/yandex-calendars$/);
+    const config = {headers: {'Content-Type': 'application/json', Authorization: 'Bearer test-tutor'}};
+    const calendars = {2025: 'https://calendar.360.yandex.ru/embed/week?layer_ids=123'};
+    await getYandexCalendars();
+    await saveYandexCalendars(calendars);
+    expect(axios.get).toHaveBeenCalledWith(endpoint, config);
+    expect(axios.put).toHaveBeenCalledWith(endpoint, {calendars}, config);
 });
 
 test('only writing a link sends tutor authorization', async () => {

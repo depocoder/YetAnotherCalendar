@@ -4,7 +4,7 @@ from tempfile import gettempdir
 
 from environs import Env
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from yarl import URL
 
 TEMP_DIR = Path(gettempdir())
@@ -138,6 +138,9 @@ class Settings(BaseSettings):
     # Donor account for tutors (no personal Modeus accounts needed)
     modeus_username: str = env.str("YET_ANOTHER_CALENDAR_MODEUS_USERNAME", "")
     modeus_password: str = env.str("YET_ANOTHER_CALENDAR_MODEUS_PASSWORD", "")
+
+    # Optional private defaults, used only until a tutor saves the calendar settings.
+    yandex_layers: dict[int, int] = Field(default_factory=dict, repr=False)
 
     utmn_base_url: str = "https://www.utmn.ru"
     utmn_get_teachers_part: str = "/o-tyumgu/sotrudniki/?PAGEN_1={page}"

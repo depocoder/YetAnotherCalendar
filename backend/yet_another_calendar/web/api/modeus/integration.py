@@ -294,7 +294,8 @@ async def resolve_profile_names(names: list[str]) -> list[str]:
     return list(dict.fromkeys(resolved))
 
 
-async def get_day_events(jwt: str, payload: dict[str, Any]) -> list[FullEvent]:
+async def search_calendar(jwt: str, payload: dict[str, Any]) -> ModeusCalendar:
+    """Fetch a cohort schedule without fetching the university photo directory."""
     headers = {
         "Authorization": f"Bearer {jwt}",
         "Accept": "application/json",
@@ -304,7 +305,11 @@ async def get_day_events(jwt: str, payload: dict[str, Any]) -> list[FullEvent]:
         resp = await client.post(settings.modeus_search_events_part, json=payload, headers=headers)
         resp.raise_for_status()
 
-    calendar = ModeusCalendar.model_validate_json(resp.text)
+    return ModeusCalendar.model_validate_json(resp.text)
+
+
+async def get_day_events(jwt: str, payload: dict[str, Any]) -> list[FullEvent]:
+    calendar = await search_calendar(jwt, payload)
     if calendar.page and calendar.page.total_elements > len(calendar.embedded.events):
         logger.warning(
             f"Modeus returned {len(calendar.embedded.events)} of {calendar.page.total_elements} events "

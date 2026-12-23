@@ -1,3 +1,4 @@
+import asyncio
 from typing import Any
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -49,6 +50,9 @@ async def lifespan_setup(
     :param app: the fastAPI application.
     :return: function that actually performs actions.
     """
+    # Route modules import get_redis_pool from here, so load the worker after app assembly.
+    from yet_another_calendar.web import yandex_sync  # noqa: PLC0415
+
     init_redis(app)
     upstream_health.init(app.state.redis_pool)
     redis = await Redis(
@@ -58,10 +62,14 @@ async def lifespan_setup(
     )
     FastAPICache.init(RedisBackend(redis), prefix=settings.redis_prefix)
 
+    sync_task = asyncio.create_task(yandex_sync.run(app.state.redis_pool), name="yandex-calendar-sync")
     try:
         yield
     finally:
+        sync_task.cancel()
+        await asyncio.gather(sync_task, return_exceptions=True)
         await redis.aclose()
+        await shutdown_redis(app)
 
 
 async def get_redis_pool(

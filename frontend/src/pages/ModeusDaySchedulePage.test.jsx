@@ -14,6 +14,7 @@ jest.mock('../services/api', () => ({
     saveLinkToEvent: jest.fn(), updateLinkToEvent: jest.fn(), deleteLinkFromEvent: jest.fn(),
     getTutorTokenFromLocalStorage: jest.fn(),
     getWeeklyUsersCount: jest.fn(), getLinkRedirectMetrics: jest.fn(),
+    getYandexCalendars: jest.fn(), saveYandexCalendars: jest.fn(),
 }));
 
 const lesson = (id, course, hour, code = 'unknown') => ({
@@ -99,6 +100,66 @@ afterEach(() => jest.restoreAllMocks());
 
 const change = (field, value) => fireEvent.change(field, {target: {value}});
 const firstEditor = () => within(screen.getByRole('group', {name: /Математика/}));
+
+test('a background sync updates untouched fields and preserves the tutor draft', async () => {
+    const intervals = jest.spyOn(window, 'setInterval');
+    renderSchedule();
+    const first = await screen.findByDisplayValue('https://example.com/first');
+    const second = screen.getByDisplayValue('https://example.com/second');
+    change(first, 'https://example.com/draft');
+    const [refresh] = intervals.mock.calls.find(([, delay]) => delay === 900000);
+    api.getMtsLinks.mockResolvedValueOnce({status: 200, data: {links: {
+        first: 'https://example.com/imported', second: 'https://example.com/updated'
+    }}});
+    await act(async () => { await refresh(); });
+    expect(first).toHaveValue('https://example.com/draft');
+    expect(second).toHaveValue('https://example.com/updated');
+    fireEvent.click(firstEditor().getByText('Отменить'));
+    expect(first).toHaveValue('https://example.com/imported');
+    expect(api.updateLinkToEvent).not.toHaveBeenCalled();
+});
+
+test('a tutor can save independent Yandex calendars, clear one and keep unsaved webinar edits', async () => {
+    const url = 'https://calendar.360.yandex.ru/embed/week?layer_ids=';
+    const calendars = {2024: url + '123', 2025: url + '456', 2026: url + '789'};
+    api.getYandexCalendars.mockResolvedValue({status: 200, data: {calendars: {2024: calendars[2024]}}});
+    api.saveYandexCalendars.mockImplementation(async values => ({status: 200, data: {calendars: values}}));
+    renderSchedule();
+    const manual = await screen.findByDisplayValue('https://example.com/first');
+    change(manual, 'https://example.com/draft');
+    fireEvent.click(screen.getByRole('button', {name: /Яндекс Календарь по потокам/}));
+    expect(await screen.findByLabelText('Поток 2024')).toHaveValue(calendars[2024]);
+    change(screen.getByLabelText('Поток 2025'), calendars[2025]);
+    change(screen.getByLabelText('Поток 2026'), calendars[2026]);
+    const save = screen.getByRole('button', {name: 'Сохранить календари'});
+    fireEvent.click(save);
+    await screen.findByText(/Настройки сохранены/);
+    expect(api.saveYandexCalendars).toHaveBeenCalledWith(calendars);
+    expect(save).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', {name: 'Очистить календарь 2025'}));
+    fireEvent.click(save);
+    await screen.findByText(/Настройки сохранены/);
+    expect(api.saveYandexCalendars).toHaveBeenLastCalledWith({2024: calendars[2024], 2026: calendars[2026]});
+    expect(manual).toHaveValue('https://example.com/draft');
+    expect(api.updateLinkToEvent).not.toHaveBeenCalled();
+});
+
+test('source load failure prevents accidental replacement, failed save keeps the draft', async () => {
+    api.getYandexCalendars.mockResolvedValueOnce({status: 500}).mockResolvedValueOnce({status: 200, data: {calendars: {}}});
+    api.saveYandexCalendars.mockResolvedValueOnce({status: 422});
+    renderSchedule();
+    fireEvent.click(screen.getByRole('button', {name: /Яндекс Календарь по потокам/}));
+    await screen.findByText('Не удалось загрузить календари.');
+    expect(screen.queryByText('Сохранить календари')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', {name: 'Повторить'}));
+    const field = await screen.findByLabelText('Поток 2026');
+    change(field, 'https://other.example/1');
+    fireEvent.click(screen.getByRole('button', {name: 'Сохранить календари'}));
+    await screen.findByText(/Проверьте ссылки/);
+    expect(field).toHaveValue('https://other.example/1');
+    fireEvent.click(screen.getByText('Отменить изменения'));
+    expect(field).toHaveValue('');
+});
 
 test('filters a day and updates just the selected lesson in a shared group', async () => {
     api.getModeusProfiles.mockResolvedValue([{name: 'Информационные системы', specialtyId: '09.03.02'}]);
