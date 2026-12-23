@@ -12,9 +12,9 @@ import {
     getModeusPersonIdFromLocalStorage,
     getLMSTokenFromLocalStorage,
     getLMSIdFromLocalStorage,
-    getIcsSubscriptionUrlLocalStorage,
-    getMtsLinks
+    getIcsSubscriptionUrlLocalStorage
 } from '../services/api';
+import { watchMtsLinks } from '../services/mtsLinks';
 import CourseSelectorModal from "../components/Calendar/CourseSelectorModal";
 import SubscriptionModal from "../components/Calendar/SubscriptionModal";
 import GradesModal from "../components/Calendar/GradesModal";
@@ -257,22 +257,6 @@ const CalendarPage = () => {
 
                     // Извлекаем timestamp кэша для передачи в CacheUpdateBtn
                     debug.log('📅 Cache timestamp from API:', eventsResponse.data.cached_at);
-                    
-                    // Получаем все Modeus события и загружаем их MTS ссылки
-                    const modeusEvents = eventsResponse.data?.utmn?.modeus_events || [];
-                    const lessonIds = modeusEvents.map(event => event.id).filter(Boolean);
-                    
-                    if (!cacheOnly && lessonIds.length > 0) {
-                        try {
-                            const mtsResponse = await getMtsLinks(lessonIds);
-                            if (isCurrent() && mtsResponse?.status === 200 && mtsResponse.data?.links) {
-                                setMtsUrls(mtsResponse.data.links);
-                            }
-                        } catch (error) {
-                            debug.error('Error loading MTS URLs:', error);
-                            // Не показываем пользователю ошибку, так как это не критично
-                        }
-                    }
                 } else {
                     toast.error("Не удалось загрузить события. Повторите попытку.");
                     debug.error("Пустой ответ от bulkEvents:", eventsResponse);
@@ -326,6 +310,16 @@ const CalendarPage = () => {
 
         fetchData();
     }, [date, navigate, calendarIds, cacheOnly, setSearchParams]);
+
+    // Ссылка может появиться уже после открытия недели. Обновляем только ссылки.
+    useEffect(() => {
+        const ids = (events?.utmn?.modeus_events || []).map(event => event.id).filter(Boolean);
+        if (cacheOnly || !ids.length) {
+            setMtsUrls({});
+            return;
+        }
+        return watchMtsLinks(ids, setMtsUrls, { immediate: true });
+    }, [events, cacheOnly]);
 
     // Открытие модалки выбора курсов (при необходимости подгружаем их список)
     const handleOpenCourseModal = async () => {

@@ -454,7 +454,7 @@ export async function getModeusProfiles() {
 // переходов по ссылкам: по нему считается разбивка по курсам.
 const mtsLinkEndpoint = `${BACKEND_URL}/api/mts/link`;
 
-async function writeMtsLink(send) {
+async function tutorRequest(send) {
     const tutorToken = getTutorTokenFromLocalStorage();
     if (!tutorToken) return { status: 401 };
     try {
@@ -470,7 +470,7 @@ async function writeMtsLink(send) {
 }
 
 export function saveLinkToEvent(lessonId, url, course) {
-    return writeMtsLink(config => axios.post(mtsLinkEndpoint, {
+    return tutorRequest(config => axios.post(mtsLinkEndpoint, {
         lessonId, url, ...(course ? { course } : {})
     }, config));
 }
@@ -478,13 +478,23 @@ export function saveLinkToEvent(lessonId, url, course) {
 export function updateLinkToEvent(lessonId, url, course) {
     const endpoint = `${mtsLinkEndpoint}/${encodeURIComponent(lessonId)}`;
     // При отсутствии названия сохраняем привязку к курсу на сервере.
-    return writeMtsLink(config => course
+    return tutorRequest(config => course
         ? axios.put(endpoint, { url, course }, config)
         : axios.patch(endpoint, { url }, config));
 }
 
 export function deleteLinkFromEvent(lessonId) {
-    return writeMtsLink(config => axios.delete(`${mtsLinkEndpoint}/${encodeURIComponent(lessonId)}`, config));
+    return tutorRequest(config => axios.delete(`${mtsLinkEndpoint}/${encodeURIComponent(lessonId)}`, config));
+}
+
+const yandexCalendarsEndpoint = `${BACKEND_URL}/api/mts/yandex-calendars`;
+
+export function getYandexCalendars() {
+    return tutorRequest(config => axios.get(yandexCalendarsEndpoint, config));
+}
+
+export function saveYandexCalendars(calendars) {
+    return tutorRequest(config => axios.put(yandexCalendarsEndpoint, { calendars }, config));
 }
 
 export async function getMtsLinks(lessonIds) {

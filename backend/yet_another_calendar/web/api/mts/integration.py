@@ -11,10 +11,15 @@ from starlette import status
 from loguru import logger
 
 from yet_another_calendar.settings import settings
-from .schema import MtsLinkBody, MtsLinkPatch, MtsLinkPut, MtsRedirectMetrics, RedirectWindow
+from .schema import (
+    MtsLinkBody, MtsLinkPatch, MtsLinkPut, MtsRedirectMetrics, RedirectWindow, YandexCalendars, calendar_url,
+)
 
 LINK_KEY_PREFIX: str = "mtslink"
 COURSE_KEY_PREFIX: str = "mtscourse"
+_AUTO = b"yandex"
+_DELETED = b"deleted"
+_CALENDARS_KEY = "mts:yandex:calendars"
 # Window name -> length in days. Reported side by side in the tutor panel.
 REDIRECT_WINDOWS: dict[str, int] = {"week": 7, "month": 30}
 _TOTAL_FIELD = "total"
@@ -29,6 +34,10 @@ def _course_key(lesson_id: uuid.UUID) -> str:
     return f"{COURSE_KEY_PREFIX}:{lesson_id}"
 
 
+def _source_key(lesson_id: uuid.UUID) -> str:
+    return f"mtssource:{lesson_id}"
+
+
 def _now() -> datetime.datetime:
     return datetime.datetime.now(tz=datetime.UTC)
 
@@ -41,15 +50,51 @@ def _missing_link() -> HTTPException:
     return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="URL for this lesson is not found")
 
 
+async def get_calendars(redis_pool: ConnectionPool) -> YandexCalendars:
+    async with Redis(connection_pool=redis_pool) as redis:
+        raw = await redis.get(_CALENDARS_KEY)
+    if raw is None:
+        # A saved empty mapping intentionally disables all cohorts.
+        return YandexCalendars(calendars={year: calendar_url(layer) for year, layer in settings.yandex_layers.items()})
+    return YandexCalendars.model_validate_json(raw)
+
+
+async def save_calendars(redis_pool: ConnectionPool, sources: YandexCalendars) -> None:
+    async with Redis(connection_pool=redis_pool) as redis:
+        await redis.set(_CALENDARS_KEY, sources.model_dump_json())
+
+
 async def save_link(
     redis_pool: ConnectionPool, lesson_id: uuid.UUID, url: str, course: str | None = None,
 ) -> None:
     """Keep the original POST upsert, including clients that send no course."""
     async with Redis(connection_pool=redis_pool) as redis, redis.pipeline() as pipe:
         pipe.set(_key(lesson_id), url, ex=settings.redis_events_time_live)
+        pipe.delete(_source_key(lesson_id))
         if course:
             pipe.set(_course_key(lesson_id), course, ex=settings.redis_events_time_live)
         await pipe.execute()
+
+
+async def save_yandex_link(redis_pool: ConnectionPool, link: MtsLinkBody) -> bool:
+    """Only update our own imports. An existing unmarked link belongs to a tutor."""
+    key, source = _key(link.lesson_id), _source_key(link.lesson_id)
+    url = str(link.url)
+
+    async def write(pipe: Pipeline) -> bool:
+        current, owner = await pipe.mget([key, source])
+        if owner == _DELETED or (current and owner != _AUTO) or current == url.encode():
+            return False
+        ttl = settings.redis_events_time_live
+        pipe.multi()
+        pipe.set(key, url, ex=ttl)
+        pipe.set(source, _AUTO, ex=ttl)
+        if link.course:
+            pipe.set(_course_key(link.lesson_id), link.course, ex=ttl)
+        return True
+
+    async with Redis(connection_pool=redis_pool) as redis:
+        return await redis.transaction(write, key, source, value_from_callable=True)
 
 
 async def read_link(redis_pool: ConnectionPool, lesson_id: uuid.UUID) -> MtsLinkBody:
@@ -78,6 +123,7 @@ async def update_link(
         link = MtsLinkBody(lessonId=lesson_id, url=body.url, course=str_if_bytes(course) if course else None)
         pipe.multi()
         pipe.set(key, str(link.url), keepttl=True)
+        pipe.delete(_source_key(lesson_id))
         if isinstance(body, MtsLinkPut):
             if link.course:
                 pipe.set(course_key, link.course, px=ttl if ttl > 0 else None)
@@ -90,13 +136,18 @@ async def update_link(
 
 
 async def delete_link(redis_pool: ConnectionPool, lesson_id: uuid.UUID) -> None:
-    """Delete the address and its course atomically, leaving historical counters alone."""
-    async with Redis(connection_pool=redis_pool) as redis, redis.pipeline() as pipe:
-        pipe.delete(_key(lesson_id))
-        pipe.delete(_course_key(lesson_id))
-        deleted, _ = await pipe.execute()
-    if not deleted:
-        raise _missing_link()
+    """Keep an explicit tutor deletion from being undone on the next import."""
+    key = _key(lesson_id)
+
+    async def remove(pipe: Pipeline) -> None:
+        if not await pipe.exists(key):
+            raise _missing_link()
+        pipe.multi()
+        pipe.delete(key, _course_key(lesson_id))
+        pipe.set(_source_key(lesson_id), _DELETED, ex=settings.redis_events_time_live)
+
+    async with Redis(connection_pool=redis_pool) as redis:
+        await redis.transaction(remove, key)
 
 
 async def get_course(redis_pool: ConnectionPool, lesson_id: uuid.UUID) -> str | None:

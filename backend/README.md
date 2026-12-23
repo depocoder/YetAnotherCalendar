@@ -32,6 +32,32 @@ better user experience. It combines multiple educational platforms into a single
 * 🔗 **MTS Link Management** - Custom webinar redirect system with Redis storage
 * 🛡️ **Security Hardening** - Comprehensive field scrubbing for all authentication tokens
 
+## Yandex Calendar webinar sync
+
+Open `/admin/calendar-links` as a tutor and expand **Яндекс Календарь по потокам**.
+Paste the public Yandex widget URL for each admission year, then choose **Сохранить календари**.
+Use one distinct `layer_ids` value per year. Clear a field and save to stop importing that cohort.
+No calendars are included in the repository. Before the first save, optional defaults can be
+supplied in the server's private `backend/.env` via `YET_ANOTHER_CALENDAR_YANDEX_LAYERS`,
+a JSON object mapping admission years to numeric layer IDs. Keep real IDs and links out of Git.
+The API discards account identifiers and other extraneous parameters from pasted URLs.
+The tutor-only `GET` and `PUT /api/mts/yandex-calendars` endpoints read and replace the whole
+`calendars` map in Redis without expiration. Saving an empty map disables all imports.
+
+The API starts the task at startup. A shared Redis key allows one worker to run every 15 minutes.
+Each run checks today and the next six days in Moscow for the default Modeus IT profile (09.03.02).
+The worker reads public widget data without a Yandex account and uses the existing Modeus donor account.
+It accepts a single MTS Link join URL from an event description when the time, course and teacher match.
+The matcher recognizes abbreviated English classes, workshop titles and omitted semester numbers
+for specific courses. Assessments without a course record require the entire assessment title
+and teacher surname. Cancellations are excluded.
+Consecutive lessons can share a meeting. Conflicting matches, parallel groups and missing links are skipped.
+
+Only automatic links can be refreshed by the worker. Existing links and tutor edits take precedence.
+Deleting a webinar in the tutor panel suppresses reimport for the normal link lifetime (14 days by default).
+Disabling a source or a failed fetch leaves existing links in place until their usual expiration.
+The widget uses an internal Yandex endpoint. Check the API logs for cohort errors if the response format changes.
+
 ## 🚀 Getting Started
 
 ### Prerequisites

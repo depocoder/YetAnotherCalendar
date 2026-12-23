@@ -7,8 +7,10 @@ import {
     getDayEvents, getModeusProfiles, saveLinkToEvent, updateLinkToEvent, deleteLinkFromEvent,
     getTutorTokenFromLocalStorage, getMtsLinks, getWeeklyUsersCount, getLinkRedirectMetrics
 } from '../services/api';
+import { watchMtsLinks } from '../services/mtsLinks';
 import Loader from "../elements/Loader";
 import ExitBtn from "../components/Calendar/ExitBtn";
+import YandexCalendars from "../components/Calendar/YandexCalendars";
 
 import '../style/header.scss';
 import '../style/calendar.scss';
@@ -67,9 +69,8 @@ const ModeusDaySchedulePage = () => {
     const [showRedirectCourses, setShowRedirectCourses] = useState(false);
     const [loadingStats, setLoadingStats] = useState(false);
 
-    // Генерируем список годов (2023-2026)
     const yearOptions = [];
-    for (let year = 2023; year <= 2026; year++) {
+    for (let year = 2023; year <= Math.max(2026, new Date().getFullYear()); year++) {
         yearOptions.push(year);
     }
 
@@ -163,6 +164,19 @@ const ModeusDaySchedulePage = () => {
     useEffect(() => {
         fetchEvents();
     }, [selectedDate, selectedYear, profileName, specialtyCode, fetchEvents]);
+
+    useEffect(() => {
+        const ids = Object.keys(mtsUrls);
+        if (!ids.length || loading || saving || linksUnavailable) return;
+        return watchMtsLinks(ids, links => {
+            const updated = Object.fromEntries(ids.map(id => [id, links[id] || '']));
+            // Сравниваем с предыдущим ответом, чтобы сохранить несохранённые правки преподавателя.
+            setLinkInputs(current => Object.fromEntries(ids.map(id => [
+                id, current[id] === mtsUrls[id] ? updated[id] : current[id]
+            ])));
+            setMtsUrls(updated);
+        });
+    }, [mtsUrls, loading, saving, linksUnavailable]);
 
     // Load the profile list from Modeus once on mount
     useEffect(() => {
@@ -813,6 +827,8 @@ const ModeusDaySchedulePage = () => {
                                 </label>
                             </div>
                         </div>
+
+                        <YandexCalendars years={yearOptions} onUnauthorized={requestTutorLogin} />
 
                         {/* Расширенные фильтры */}
                         {showAdvancedFilters && (

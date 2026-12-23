@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { ToastContainer } from 'react-toastify';
 import CalendarPage from './CalendarPage';
@@ -79,6 +79,31 @@ const week = {
         lms_events: [{id: 22, name: 'Модуль LMS', dt_end: '2026-10-15T10:00:00Z'}],
     },
 };
+
+test('a calendar left open refreshes the webinar links without reloading the week', async () => {
+    window.history.replaceState({}, '', '/');
+    localStorage.setItem('token', 'session');
+    localStorage.setItem('lms-id', '12');
+    localStorage.setItem('lms-token', 'lms');
+    api.bulkEvents.mockResolvedValue({data: week});
+    const intervals = jest.spyOn(window, 'setInterval');
+    const clear = jest.spyOn(window, 'clearInterval');
+    try {
+        const view = render(<BrowserRouter><CalendarPage /></BrowserRouter>);
+        await waitFor(() => expect(api.getMtsLinks).toHaveBeenCalledWith(['lecture']));
+        const index = intervals.mock.calls.findIndex(([, delay]) => delay === 900000);
+        expect(index).toBeGreaterThanOrEqual(0);
+        api.getMtsLinks.mockResolvedValue({status: 200, data: {links: {lecture: 'https://my.mts-link.ru/j/100/900'}}});
+        await act(async () => { await intervals.mock.calls[index][0](); });
+        expect(api.getMtsLinks).toHaveBeenCalledTimes(2);
+        expect(api.bulkEvents).toHaveBeenCalledTimes(1);
+        view.unmount();
+        expect(clear).toHaveBeenCalledWith(intervals.mock.results[index].value);
+    } finally {
+        intervals.mockRestore();
+        clear.mockRestore();
+    }
+});
 
 async function submitLogin(email) {
     fireEvent.change(await screen.findByPlaceholderText(/Email/), {target: {value: email}});

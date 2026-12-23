@@ -9,7 +9,7 @@ from yet_another_calendar.settings import settings
 from yet_another_calendar.web.api.auth.utils import verify_tutor_token
 from . import integration
 from .schema import MtsLinkBody, MtsLinkPatch, MtsLinkPut, MtsLinkRequest, MtsLinkResponse, MtsLinkSaved
-from .schema import MtsRedirectMetrics
+from .schema import MtsRedirectMetrics, YandexCalendars
 from ...lifespan import get_redis_pool
 
 router = APIRouter()
@@ -19,6 +19,24 @@ _AUTH_ERRORS: dict[int | str, dict[str, Any]] = {
 }
 _NOT_FOUND: dict[int | str, dict[str, Any]] = {404: {"description": "No link for this lesson"}}
 _EDIT_ERRORS = {**_AUTH_ERRORS, **_NOT_FOUND}
+
+
+@router.get("/yandex-calendars", summary="Read calendar sources by admission year", responses=_AUTH_ERRORS)
+async def get_calendars(
+        redis: Annotated[ConnectionPool, Depends(get_redis_pool)],
+        _: Annotated[None, Depends(verify_tutor_token)],
+) -> YandexCalendars:
+    return await integration.get_calendars(redis)
+
+
+@router.put("/yandex-calendars", summary="Replace calendar sources by admission year", responses=_AUTH_ERRORS)
+async def save_calendars(
+        body: YandexCalendars,
+        redis: Annotated[ConnectionPool, Depends(get_redis_pool)],
+        _: Annotated[None, Depends(verify_tutor_token)],
+) -> YandexCalendars:
+    await integration.save_calendars(redis, body)
+    return body
 
 
 @router.post("/link", summary="Create or overwrite a webinar link", responses=_AUTH_ERRORS)
