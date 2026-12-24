@@ -12,6 +12,8 @@ from yet_another_calendar.settings import settings
 # secret from the URL path nor the vault cookie value. Even developers
 # reading production logs must not be able to open someone's calendar feed.
 _MASK_PATTERNS = (
+    # Recording IDs and signed download URLs grant access to lecture materials.
+    (re.compile(r"(/api/netology/subtitles/|https://kinescope\.io/)[^\s\"']+"), r"\1***"),
     # /api/subscription/{vault_id}/{secret}/... - hide the secret segment
     (re.compile(r"(/api/subscription/[0-9a-f]{32}/)[A-Za-z0-9_\-~.%]+"), r"\1***"),
     # Vault remember-me cookie value

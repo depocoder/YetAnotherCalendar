@@ -9,6 +9,7 @@ import LmsCard from "./LmsCard";
 import ExternalLink from "./ExternalLink";
 import { netologyProgramLinks } from "../../utils/grades";
 import NetologyTaskReview from "./NetologyTaskReview";
+import WebinarMaterials from "./WebinarMaterials";
 
 const EventModal = ({ event, isOpen, onClose, mtsUrls = {}, onOpenGrades }) => {
     const [isAnimating, setIsAnimating] = useState(false);
@@ -123,11 +124,12 @@ const EventModal = ({ event, isOpen, onClose, mtsUrls = {}, onOpenGrades }) => {
     // У Modeus ведем через наш редирект (mts_url): он считает переходы и
     // перекидывает на тот же вебинар. mtsUrls нужен только чтобы понять,
     // оставил ли преподаватель ссылку вообще.
+    const recording = event.type === 'netology' && event.video_url;
     let eventUrl = null;
     if (event.type === 'modeus') {
         eventUrl = mtsUrls[event.id] ? (event.mts_url || mtsUrls[event.id]) : null;
     } else {
-        eventUrl = event.url || event.video_url || event.webinar_url;
+        eventUrl = recording || event.url || event.video_url || event.webinar_url;
     }
 
     return (
@@ -275,6 +277,7 @@ const EventModal = ({ event, isOpen, onClose, mtsUrls = {}, onOpenGrades }) => {
                         )}
                     </div>
 
+                    {recording && <WebinarMaterials event={event}/>}
                     {/* Кнопка действия */}
                     {eventUrl && (
                         <div className="event-modal-action">
@@ -284,7 +287,7 @@ const EventModal = ({ event, isOpen, onClose, mtsUrls = {}, onOpenGrades }) => {
                                 rel="noopener noreferrer"
                                 className={`event-action-btn ${buttonClass}`}
                             >
-                                <span>Перейти к событию</span>
+                                <span>{recording ? 'Смотреть запись' : 'Перейти к событию'}</span>
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                                     <path d="M7 17L17 7M17 7H7M17 7V17" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
                                 </svg>

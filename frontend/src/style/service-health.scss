@@ -1,4 +1,4 @@
-// Индикатор жизни сервисов (Нетология / Модеус / LMS) в шапке календаря.
+// Индикатор состояния сервисов в шапке календаря.
 // Точка в пилюле — общий статус; при ховере (на мобильных — по тапу)
 // раскрывается карточка со статистикой по каждому сервису.
 
@@ -82,11 +82,11 @@ $health-border: #e9ecef;
         }
     }
 
-    &--ok &__dot {
+    &--ok &__pill &__dot {
         @include health-dot($health-ok);
     }
 
-    &--degraded &__dot {
+    &--degraded &__pill &__dot {
         @include health-dot($health-degraded);
 
         &::after {
@@ -94,7 +94,7 @@ $health-border: #e9ecef;
         }
     }
 
-    &--down &__dot {
+    &--down &__pill &__dot {
         @include health-dot($health-down);
 
         &::after {
@@ -119,7 +119,7 @@ $health-border: #e9ecef;
     &__popover {
         position: absolute;
         top: calc(100% + 8px);
-        left: 0;
+        right: 0;
         z-index: 200;
         width: 340px;
         padding: 12px 14px 10px;
@@ -150,6 +150,7 @@ $health-border: #e9ecef;
 
     &__header {
         display: flex;
+        flex-wrap: wrap;
         align-items: baseline;
         justify-content: space-between;
         gap: 10px;
@@ -185,6 +186,7 @@ $health-border: #e9ecef;
 
     &__row-head {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         gap: 8px;
         margin-bottom: 7px;
@@ -227,6 +229,10 @@ $health-border: #e9ecef;
 
     &__row--down &__state {
         color: #b91c1c;
+    }
+
+    &__row--partial &__state {
+        color: #526071;
     }
 
     // Полоса «успешные / ошибки» за последний час
@@ -321,6 +327,28 @@ $health-border: #e9ecef;
         color: $health-muted;
     }
 
+    &__sync {
+        color: #495566;
+        font-size: 12px;
+        line-height: 1.45;
+
+        dl, dd, p { margin: 0; }
+        dl > div {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            gap: 0 8px;
+            margin-top: 4px;
+        }
+        time { font-variant-numeric: tabular-nums; }
+        p {
+            margin-top: 7px;
+            padding: 8px 10px;
+            background: #f3f5f9;
+            border-radius: 8px;
+        }
+    }
+
     &__empty {
         padding: 12px 0;
         font-size: 12px;
@@ -335,6 +363,15 @@ $health-border: #e9ecef;
         font-size: 11px;
         line-height: 1.4;
         color: $health-muted;
+    }
+}
+
+// Keep the popover reachable on smaller displays without clipping the hover bridge.
+@media (min-width: 769px) {
+    .service-health:not(.service-health--inline) .service-health__rows {
+        max-height: calc(100dvh - 220px);
+        overflow-y: auto;
+        overscroll-behavior: contain;
     }
 }
 

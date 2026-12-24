@@ -24,11 +24,10 @@ async def services_health(
         redis_pool: Annotated[ConnectionPool, Depends(get_redis_pool)],
 ) -> upstream_health.ServicesHealth:
     """
-    Health of the upstream services (Netology, Modeus, LMS).
+    Health of Netology, Modeus, LMS and the optional Yandex Calendar sync.
 
-    Aggregated from the calls made while building calendars: successful
-    and failed calls per service for the last 15 minutes, hour and day.
-    Anonymous by construction - only counters are ever stored.
+    Anonymous request counts for the last 15 minutes, hour and day.
+    Yandex affects the overall status only after more than 24 hours of total failure.
     """
     return await upstream_health.get_summary(redis_pool)
 

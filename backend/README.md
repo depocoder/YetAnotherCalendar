@@ -32,6 +32,25 @@ better user experience. It combines multiple educational platforms into a single
 * 🔗 **MTS Link Management** - Custom webinar redirect system with Redis storage
 * 🛡️ **Security Hardening** - Comprehensive field scrubbing for all authentication tokens
 
+## Netology webinar subtitles
+
+The Netology and bulk calendar responses include `subtitles_url` next to `video_url`.
+It is a relative, signed GET path for a Kinescope recording, or `null` for unsupported or
+missing recordings. A separate video in the schedule is eligible only with an explicit
+one-to-one webinar reference in the same lesson and no conflicting times. A shared
+lesson ID, title or date alone is insufficient.
+
+Opening the week makes no requests to Kinescope. On demand the API reads the public player
+configuration, prefers a manual Russian track, and downloads the validated WebVTT file
+without sending user credentials. A missing Russian track returns 404. An invalid signature
+returns 403. Unavailable or ambiguous upstream data returns 502. A successful response is
+an attachment with a private 15-minute browser cache. The reader and both downloads reuse
+the same file while the event card stays open.
+
+Treat the URL as a bearer link. Anyone with the URL can use it while the signing key and
+the recording remain available. Exclude these paths from proxy logs as shown in
+`deploy/nginx-mask-subscription-secrets.conf`. Do not commit real recording links or transcripts.
+
 ## Yandex Calendar webinar sync
 
 Open `/admin/calendar-links` as a tutor and expand **Яндекс Календарь по потокам**.
@@ -73,6 +92,14 @@ Only automatic links can be refreshed by the worker. Existing links and tutor ed
 Deleting a webinar in the tutor panel suppresses reimport for the normal link lifetime (14 days by default).
 Disabling a source or a failed fetch leaves existing links in place until their usual expiration.
 The widget uses an internal Yandex endpoint. Check the API logs for cohort errors if the response format changes.
+
+The public service monitor counts actual widget and event requests, including errors and
+latency. It exposes sync times without calendar IDs, links or event details. Yandex can turn
+the overall indicator red only after **more than 24 hours** of continuous failures across
+all configured cohorts. A valid events list from any cohort, even an empty one, ends that
+outage. A successful widget load alone does not. Partial failures only appear in the Yandex
+row. Modeus or link storage errors do not count against Yandex. Disabling imports or a gap
+of more than 35 minutes between runs resets the outage clock.
 
 ## 🚀 Getting Started
 

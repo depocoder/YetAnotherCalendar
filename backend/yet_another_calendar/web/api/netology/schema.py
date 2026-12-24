@@ -12,6 +12,7 @@ from loguru import logger
 from yet_another_calendar.settings import settings
 from yet_another_calendar.web.api.modeus.schema import ModeusTimeBody
 from yet_another_calendar.web.api.validators import OptionalUTCDate
+from .subtitles import subtitle_url
 
 _DATE_PATTERN = re.compile(r"(?<!\d)(\d{2})[^\w]+(\d{2})[^\w]+(?:\d{2})?(\d{2})(?!\d)")
 
@@ -150,6 +151,12 @@ class LessonWebinar(BaseLesson):
     video_url: str | None = None
     webinar_url: str | None = None
 
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def subtitles_url(self) -> str | None:
+        """On-demand Russian WebVTT download. No player requests during calendar loading."""
+        return subtitle_url(self.video_url)
+
     def is_suitable_time(self, time_min: datetime.datetime, time_max: datetime.datetime) -> bool:
         """Check if lesson have suitable time"""
         if not self.starts_at or time_min > self.starts_at:
@@ -226,6 +233,26 @@ class LessonTask(BaseLesson):
 class NetologyProgram(BaseModel):
     lesson_items: list[dict[str, Any]]
 
+    def recording_for(self, webinar: dict[str, Any]) -> str | None:
+        """A lesson can have multiple parallel webinars and unrelated video lectures."""
+        reference = webinar.get("webinar_id")
+        if not reference or webinar.get("locked"):
+            return None
+        related = [
+            item for item in self.lesson_items
+            if item.get("lesson_id") == webinar.get("lesson_id") and item.get("webinar_id") == reference
+        ]
+        videos = [item for item in related if item.get("type") == "video"]
+        if len(videos) != 1 or sum(item.get("type") == "webinar" for item in related) != 1:
+            return None
+        video = videos[0]
+        if video.get("locked") or any(
+            video.get(key) and video[key] != webinar.get(key) for key in ("starts_at", "ends_at")
+        ):
+            return None
+        url = video.get("video_url")
+        return url if isinstance(url, str) and subtitle_url(url) else None
+
 
 class CalendarResponse(BaseModel):
     lessons: list[NetologyProgram]
@@ -253,6 +280,8 @@ class CalendarResponse(BaseModel):
             if lesson['type'] == "webinar":
                 webinar = LessonWebinar(**lesson, block_title=block_title)
                 if webinar.is_suitable_time(time_min, time_max):
+                    if not webinar.video_url:
+                        webinar.video_url = program.recording_for(lesson)
                     webinars.append(webinar)
                     continue
         return homework_events, webinars
