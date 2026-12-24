@@ -244,8 +244,9 @@ def test_team_overrides_cycle_only_for_a_complete_anchored_set():
 
 def test_conflicting_title_or_two_different_teachers_with_same_name_block_both_groups():
     first, second, meeting = philosophy()
-    second.name = "Зачёт группы АТ-19"
-    assert not yandex.match([first, second], [meeting])
+    for code in ("АТ-19", "АТ-19а", "AT-19"):
+        second.name = f"Зачёт группы {code}"
+        assert not yandex.match([first, second], [meeting])
     second.name = "Зачёт"
     second.instructors = (person(FACULTY[0]),)
     assert not yandex.match([first, second], [meeting])
@@ -259,8 +260,9 @@ def test_single_philosophy_requires_full_name_and_consistent_group():
         assert not yandex.match([first], [replace(single, title=wrong)])
     for bad_code in ("АТ-16а", "АТ-16.2", "AT-16"):
         assert not yandex.match([first], [replace(single, title=single.title.replace("АТ-15", bad_code))])
-    first.name = "Аттестация АТ-19"
-    assert not yandex.match([first], [single])
+    for code in ("АТ-19", "АТ-19а", "AT-19"):
+        first.name = f"Аттестация группы {code}"
+        assert not yandex.match([first], [single])
 
 
 @pytest.mark.parametrize(("make", "title"), [

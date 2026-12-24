@@ -217,6 +217,15 @@ def _team_groups(lesson: FullEvent) -> set[str]:
     return set(_GROUP.findall(_group_text(lesson.lesson_team.name))) if lesson.lesson_team else set()
 
 
+def _title_agrees_with_team(lesson: FullEvent) -> bool:
+    """An explicit but unreadable group is not the same as an omitted group."""
+    title = _group_text(lesson.name)
+    codes = set(_GROUP.findall(title))
+    if _GROUP_LABEL.search(title) and not codes:
+        return False
+    return codes.issubset(_team_groups(lesson))
+
+
 def _java_match(lesson: FullEvent, item: Webinar, anchored: bool) -> bool:
     """An ID alone is unsafe after a reschedule. Only allow a bare, exact Java title."""
     groups = _cycle_groups(lesson) | _team_groups(lesson)
@@ -326,14 +335,11 @@ def _shared_codes(item: Webinar, lessons: list[FullEvent], anchored: bool) -> li
         teams = [_team_groups(lesson) for lesson in lessons]
         if len({lesson.lesson_team.id for lesson in lessons if lesson.lesson_team}) != len(lessons):
             return []
-        if teams != codes:
-            # A cycle code can differ from the actual team. An explicit
-            # conflicting group in the lesson title must still block the import.
-            if not (anchored and shared) or any(
-                not set(_GROUP.findall(_group_text(lesson.name))).issubset(team)
-                for lesson, team in zip(lessons, teams, strict=True)
-            ):
-                return []
+        if not all(_title_agrees_with_team(lesson) for lesson in lessons):
+            return []
+        # A cycle code can differ from the actual team. Require independent confirmation.
+        if teams != codes and not (anchored and shared):
+            return []
         codes = teams
     if any(len(code) != 1 for code in codes):
         return []
@@ -454,7 +460,7 @@ def _philosophy_match(item: Webinar, lessons: list[FullEvent]) -> bool:
         return False
     return all(
         _named_teachers(lesson, item) and (not stated or stated == _team_groups(lesson))
-        and set(_GROUP.findall(_group_text(lesson.name))).issubset(_team_groups(lesson))
+        and _title_agrees_with_team(lesson)
         for lesson in lessons
     )
 
