@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import arrowGreen from "../../img/ArrowGreen.svg";
 import arrowPink from "../../img/ArrowPink.svg";
 import arrowViolet from "../../img/ArrowViolet.svg";
@@ -9,10 +9,17 @@ import LmsCard from "./LmsCard";
 import ExternalLink from "./ExternalLink";
 import { netologyProgramLinks } from "../../utils/grades";
 import NetologyTaskReview from "./NetologyTaskReview";
+import WebinarMaterials from "./WebinarMaterials";
 
 const EventsDetail = ({ event, mtsUrls = {}, onOpenGrades }) => {
     const [isVisible, setIsVisible] = useState(false);
     const [shouldRender, setShouldRender] = useState(false);
+    const card = useRef(null);
+    const recording = event?.type === 'netology' && event.video_url;
+
+    useEffect(() => {
+        if (isVisible && recording) card.current?.scrollIntoView?.({ block: 'nearest' });
+    }, [isVisible, recording]);
 
     useEffect(() => {
         // Таймер прежнего события сбрасываем: иначе закрыть и быстро открыть
@@ -101,11 +108,11 @@ const EventsDetail = ({ event, mtsUrls = {}, onOpenGrades }) => {
     if (event?.type === 'modeus') {
         eventUrl = mtsUrls[event.id] ? (event.mts_url || mtsUrls[event.id]) : null;
     } else if (event) {
-        eventUrl = event.url || event.video_url || event.webinar_url;
+        eventUrl = recording || event.url || event.video_url || event.webinar_url;
     }
 
     return (
-        <div className={`rectangle ${isVisible ? 'rectangle-visible' : 'rectangle-hidden'}`}>
+        <div ref={card} className={`rectangle ${isVisible ? 'rectangle-visible' : 'rectangle-hidden'}`}>
             {event && sourceInfo && (
                 <div className={`rectangle-info ${event.type || event.source} ${eventUrl ? 'has-link' : ''}`}>
                     {/* Отображение источника события */}
@@ -207,7 +214,7 @@ const EventsDetail = ({ event, mtsUrls = {}, onOpenGrades }) => {
 
                 {/* Кнопка перехода к уроку в правом нижнем углу — только если есть URL */}
                 {eventUrl && (
-                    <div className="lesson-button-container">
+                    <div className={recording ? 'webinar-actions' : 'lesson-button-container'}>
                         <a
                             href={eventUrl}
                             target="_blank"
@@ -217,8 +224,9 @@ const EventsDetail = ({ event, mtsUrls = {}, onOpenGrades }) => {
                                 '--button-color': buttonColor
                             }}
                         >
-                            Перейти ➜
+                            {recording ? 'Смотреть запись ↗' : 'Перейти ➜'}
                         </a>
+                        {recording && <WebinarMaterials event={event}/>}
                     </div>
                 )}
                 </div>

@@ -192,7 +192,7 @@ async def test_services_health_endpoint(client: AsyncClient, health_pool: Connec
     assert response.status_code == 200
     payload = response.json()
     assert payload["status"] == "degraded"
-    assert [service["service"] for service in payload["services"]] == ["netology", "modeus", "lms"]
+    assert [service["service"] for service in payload["services"]] == ["netology", "modeus", "lms", "yandex"]
     modeus = payload["services"][1]
     assert modeus["status"] == "ok"
     assert modeus["windows"]["15m"] == {"ok": 1, "auth": 0, "errors": {}, "avg_latency_ms": 250}

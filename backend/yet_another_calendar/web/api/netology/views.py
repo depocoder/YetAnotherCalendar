@@ -2,15 +2,33 @@
 Netology API implemented using a controller.
 """
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Response
 
 import yet_another_calendar.web.api.modeus.schema
 from yet_another_calendar.settings import settings
 from yet_another_calendar.web.api.auth.rate_limiter import rate_limited_dependency
 from yet_another_calendar.web.api.auth.upstream import authenticate
-from . import integration, schema
+from . import integration, schema, subtitles
 
 router = APIRouter()
+
+
+@router.get("/subtitles/{video}.vtt", response_class=Response)
+async def download_subtitles(video: str, key: str) -> Response:
+    """Read or save the recording's original Russian subtitle track."""
+    if not subtitles.valid_request(video, key):
+        raise HTTPException(403, "Недействительная ссылка на субтитры")
+    try:
+        track = await subtitles.fetch_subtitles(video)
+    except subtitles.InvalidTrackError:
+        raise HTTPException(502, "Ошибка загрузки субтитров Kinescope") from None
+    if track is None:
+        raise HTTPException(404, "Русские субтитры пока недоступны")
+    return Response(track, media_type="text/vtt", headers={
+        "Content-Disposition": 'attachment; filename="webinar.ru.vtt"',
+        "Cache-Control": "private, max-age=900",
+        "X-Content-Type-Options": "nosniff",
+    })
 
 
 @router.post("/auth")

@@ -6,6 +6,7 @@ const SERVICE_LABELS = {
     netology: 'Нетология',
     modeus: 'Модеус',
     lms: 'LMS ТюмГУ',
+    yandex: 'Яндекс Календарь',
 };
 
 const STATUS_LABELS = {
@@ -13,6 +14,7 @@ const STATUS_LABELS = {
     degraded: 'сбоит',
     down: 'недоступен',
     unknown: 'нет данных',
+    partial: 'есть ошибки',
 };
 
 const OVERALL_LABELS = {
@@ -53,6 +55,34 @@ const formatLatency = (ms) => {
 
 const formatTime = (date) => date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 
+const syncTime = new Intl.DateTimeFormat('ru-RU', {
+    day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+});
+
+const SyncTime = ({ label, value }) => {
+    if (!value || !Number.isFinite(Date.parse(value))) return null;
+    return (
+        <div>
+            <dt>{label}</dt>
+            <dd><time dateTime={value}>{syncTime.format(new Date(value))}</time></dd>
+        </div>
+    );
+};
+
+const YandexSync = ({ service }) => (
+    <div className="service-health__sync">
+        <dl>
+            <SyncTime label="Последняя попытка" value={service.last_attempt_at} />
+            {service.failure_since && <>
+                <SyncTime label="Последний успех" value={service.last_success_at} />
+                <SyncTime label="Сбой с" value={service.failure_since} />
+            </>}
+        </dl>
+        <p>Дополнительный сервис. Каждые 15 минут автоматически получаем ссылки МТС Линк для пар.
+            Сбой Яндекса меняет общий индикатор на красный только при полной недоступности дольше 24 часов.</p>
+    </div>
+);
+
 const sumErrors = (window) => Object.values(window?.errors || {}).reduce((total, count) => total + count, 0);
 
 const WindowLine = ({ label, window }) => {
@@ -87,6 +117,9 @@ const WindowLine = ({ label, window }) => {
 };
 
 const ServiceRow = ({ service }) => {
+    const yandex = service.service === 'yandex';
+    const state = yandex && service.status === 'degraded' ? 'partial' : service.status;
+    const name = SERVICE_LABELS[service.service] || service.service;
     const hour = service.windows?.['1h'];
     const day = service.windows?.['24h'];
     const hourOk = hour?.ok || 0;
@@ -97,11 +130,11 @@ const ServiceRow = ({ service }) => {
     const authCount = hour?.auth || 0;
 
     return (
-        <div className={`service-health__row service-health__row--${service.status}`}>
+        <div className={`service-health__row service-health__row--${state}`} role="group" aria-label={name}>
             <div className="service-health__row-head">
                 <span className="service-health__dot service-health__dot--small" aria-hidden="true" />
-                <span className="service-health__name">{SERVICE_LABELS[service.service] || service.service}</span>
-                <span className="service-health__state">{STATUS_LABELS[service.status] || service.status}</span>
+                <span className="service-health__name">{name}</span>
+                <span className="service-health__state">{STATUS_LABELS[state] || state}</span>
             </div>
             <div
                 className={`service-health__bar ${hourTotal === 0 ? 'service-health__bar--empty' : ''}`}
@@ -128,18 +161,14 @@ const ServiceRow = ({ service }) => {
                     {formatCount(authCount)} {plural(authCount, ['истекшая сессия', 'истекшие сессии', 'истекших сессий'])} за час — это не сбой сервиса
                 </div>
             )}
+            {yandex && <YandexSync service={service} />}
         </div>
     );
 };
 
 /**
- * Индикатор жизни Нетологии, Модеуса и LMS.
- *
- * Точка горит зеленым, когда все сервисы отвечают, желтым при сбоях и
- * красным, когда сервис лежит. Ховер на десктопе (тап на мобильных)
- * раскрывает статистику: сколько обращений прошло и сколько упало за час
- * и за сутки, с разбивкой по кодам ошибок. Данные анонимные: бэкенд
- * хранит только счетчики.
+ * Общий статус приходит с сервера. Кратковременные сбои Яндекса
+ * отображаются в его строке и не меняют цвет кнопки.
  *
  * refreshKey — любое значение, смена которого перезапрашивает статус
  * (например, cached_at только что загруженного расписания).
@@ -240,8 +269,8 @@ const ServiceHealthIndicator = ({ refreshKey, inline = false }) => {
                     <div className="service-health__empty">Собираем статистику…</div>
                 )}
                 <div className="service-health__footer">
-                    Считаем обращения к сервисам со всего сайта: статус — по последним 15 минутам.
-                    Никаких данных о пользователях не храним.
+                    Статус Нетологии, Модеуса и LMS учитывает запросы за 15 минут.
+                    Если их не было, смотрим за час. Статистика анонимная.
                 </div>
             </div>
         </div>

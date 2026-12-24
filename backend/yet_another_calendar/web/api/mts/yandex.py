@@ -1,11 +1,15 @@
 """Read public Yandex calendars and match MTS webinars to Modeus lessons."""
+import asyncio
 import json
 import re
 from collections import Counter, defaultdict
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from functools import cached_property
 from itertools import pairwise
+from time import perf_counter
 from typing import cast
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -13,6 +17,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from bs4 import BeautifulSoup
 
+from .. import upstream_health
 from ..modeus import integration as modeus
 from ..modeus.schema import DayEventsRequest, FullEvent
 from .schema import MtsLinkBody
@@ -69,31 +74,63 @@ def _single_url(description: str) -> str | None:
     return mentions[0] if len(set(mentions)) == 1 else None
 
 
-async def fetch_webinars(layer: int, first: date, last: date) -> list[Webinar]:
+@contextmanager
+def _request_stats(outcomes: list[upstream_health.Outcome] | None) -> Iterator[None]:
+    """Include response validation. Anonymous widget errors never mean an expired user session."""
+    started = perf_counter()
+    category = "ok"
+    try:
+        yield
+    except httpx.HTTPStatusError as exc:
+        category = f"http:{exc.response.status_code}"
+        raise
+    except (TimeoutError, asyncio.CancelledError):
+        category = "timeout"
+        raise
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError):
+        category = "format"
+        raise
+    except Exception as exc:
+        category = upstream_health.classify(exc)
+        raise
+    finally:
+        if outcomes is not None:
+            outcomes.append(upstream_health.Outcome("yandex", category, round((perf_counter() - started) * 1000)))
+
+
+async def fetch_webinars(
+    layer: int, first: date, last: date, *, outcomes: list[upstream_health.Outcome] | None = None,
+) -> list[Webinar]:
     """Use a fresh anonymous widget session. Never request a tutor-supplied URL."""
     async with httpx.AsyncClient(base_url=_ORIGIN, timeout=15) as client:
-        page = await client.get("/embed/week", params={"layer_ids": layer, "tz_id": MOSCOW.key})
-        page.raise_for_status()
-        session = BeautifulSoup(page.content, "lxml").find("script", id="session-config")
-        if not session or not session.string:
-            raise ValueError("Missing calendar session")
-        config = json.loads(session.string)
+        with _request_stats(outcomes):
+            page = await client.get("/embed/week", params={"layer_ids": layer, "tz_id": MOSCOW.key})
+            page.raise_for_status()
+            session = BeautifulSoup(page.content, "lxml").find("script", id="session-config")
+            if not session or not session.string:
+                raise ValueError("Missing calendar session")
+            config = json.loads(session.string)
+            headers = {
+                "Origin": _ORIGIN, "Referer": str(page.url), "x-yandex-maya-timezone": MOSCOW.key,
+                "x-yandex-maya-ckey": config["ckey"], "x-yandex-maya-cid": config["connectionId"],
+                "x-yandex-maya-locale": config["locale"],
+            }
         params = {
             "layerId": [layer], "from": first.isoformat(), "to": last.isoformat(),
             "limitAttendees": True, "showDeclined": False,
         }
-        response = await client.post(
-            "/embed/models?_models=get-events&withTasks=1",
-            headers={
-                "Origin": _ORIGIN, "Referer": str(page.url), "x-yandex-maya-timezone": MOSCOW.key,
-                "x-yandex-maya-ckey": config["ckey"], "x-yandex-maya-cid": config["connectionId"],
-                "x-yandex-maya-locale": config["locale"],
-            },
-            json={"models": [{"name": "get-events", "params": params}]},
-        )
-        response.raise_for_status()
+        with _request_stats(outcomes):
+            response = await client.post(
+                "/embed/models?_models=get-events&withTasks=1", headers=headers,
+                json={"models": [{"name": "get-events", "params": params}]},
+            )
+            response.raise_for_status()
+            return _parse_webinars(response, layer)
+
+
+def _parse_webinars(response: httpx.Response, layer: int) -> list[Webinar]:
     model = response.json()["models"][0]
-    if "error" in model or "events" not in model.get("data", {}):
+    if "error" in model or not isinstance(model.get("data", {}).get("events"), list):
         raise ValueError("Yandex rejected get-events")
     result = []
     for event in model["data"]["events"]:

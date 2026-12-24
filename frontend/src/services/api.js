@@ -6,6 +6,14 @@ const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || `https://yetanothercale
 
 export const isCacheOnlyView = () => new URLSearchParams(window.location.search).get('cache_only') === 'true';
 
+export async function fetchWebinarSubtitles(path, signal) {
+    if (!path.startsWith('/api/netology/subtitles/')) throw new Error('Invalid subtitles path');
+    const response = await fetch(BACKEND_URL + path, { signal, credentials: 'omit', redirect: 'error' });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error('Subtitles unavailable');
+    return response.text();
+}
+
 
 export function getTokenFromLocalStorage() {
     return localStorage.getItem('token')

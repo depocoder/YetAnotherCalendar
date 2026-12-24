@@ -11,6 +11,7 @@ from starlette import status
 from loguru import logger
 
 from yet_another_calendar.settings import settings
+from .. import upstream_health
 from .schema import (
     MtsLinkBody, MtsLinkPatch, MtsLinkPut, MtsRedirectMetrics, RedirectWindow, YandexCalendars, calendar_url,
 )
@@ -60,8 +61,11 @@ async def get_calendars(redis_pool: ConnectionPool) -> YandexCalendars:
 
 
 async def save_calendars(redis_pool: ConnectionPool, sources: YandexCalendars) -> None:
-    async with Redis(connection_pool=redis_pool) as redis:
-        await redis.set(_CALENDARS_KEY, sources.model_dump_json())
+    async with Redis(connection_pool=redis_pool) as redis, redis.pipeline() as pipe:
+        pipe.set(_CALENDARS_KEY, sources.model_dump_json())
+        if not sources.calendars:
+            upstream_health.clear_yandex_status(pipe)
+        await pipe.execute()
 
 
 async def save_link(
