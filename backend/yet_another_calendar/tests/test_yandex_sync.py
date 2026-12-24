@@ -12,7 +12,7 @@ from redis.asyncio.client import Pipeline
 
 from yet_another_calendar.web import lifespan, yandex_sync as sync
 from yet_another_calendar.web.api.auth.utils import create_access_token, create_calendar_token
-from yet_another_calendar.web.api.modeus.schema import FullEvent
+from yet_another_calendar.web.api.modeus.schema import CycleRealization, FullEvent
 from yet_another_calendar.web.api.mts import integration as mts
 from yet_another_calendar.web.api.mts import yandex
 from yet_another_calendar.web.api.mts.schema import MtsLinkBody, YandexCalendars, calendar_url
@@ -37,7 +37,7 @@ def lesson(start="17:40", title="Математика I", teacher="Петров 
 def webinar(url=JOIN, end="18:50", name="🔷 Математика. Группа 24.01. Иван Петров"):
     return yandex.Webinar(
         yandex._moscow_time(f"{TODAY}T15:40:00"), yandex._moscow_time(f"{TODAY}T{end}:00"),
-        yandex._words(name), url,
+        name, url,
     )
 
 
@@ -78,7 +78,8 @@ async def test_tutor_only_sources_and_disable_all(client, fake_redis_pool, monke
 
 async def test_widget_session_and_link_filter(monkeypatch):
     event = {
-        "isAllDay": False, "layerId": 123, "timezone": "Europe/Moscow", "name": "🔺 Математика. Петров",
+        "isAllDay": False, "layerId": 123, "timezone": "Europe/Moscow",
+        "name": "🔺 Математика. Группы 24.01 и 24.02. Петров",
         "startTs": "2026-12-23T12:40:00+00:00", "endTs": "2026-12-23T18:50:00", "description": JOIN,
     }
     data = {"data": {"events": [
@@ -106,6 +107,7 @@ async def test_widget_session_and_link_filter(monkeypatch):
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handle), **kw))
     items = await yandex.fetch_webinars(123, TODAY, TODAY + timedelta(days=6))
     assert items[0].start.hour == 15
+    assert items[0].title == event["name"]
     assert [item.url for item in items] == [JOIN, OTHER, None, None, None, None]
     data.update(error={"name": "validate"})
     with pytest.raises(ValueError, match="rejected"):
@@ -125,6 +127,95 @@ def test_match_consecutive_pairs_timezone_and_parallel_groups():
     assert not yandex.match([second], [webinar(end="18:44")])
     assert not yandex.match([first], [webinar(name="Математика. Петрова")])
     assert not yandex.match([lesson(teacher="unknown"), lesson(title="unknown")], [webinar()])
+
+
+def assessment(group, start="17:40"):
+    item = lesson(start)
+    item.name = f"Повторная аттестация МА {group} нетология"
+    return item
+
+
+def combined(groups="Группы АТ-11 и АТ-12", **kwargs):
+    return webinar(name=f"ППА. Математика. {groups}. Иван Петров", end="17:10", **kwargs)
+
+
+@pytest.mark.parametrize(("title", "codes"), [
+    ("Группы АТ-11 и АТ-12", ["АТ-12", "АТ-11"]),
+    ("Группа 24.01 и 24.02", ["-24.01", "-24.02"]),
+    ("Группы П-01, П-02 и П-03", ["П-02", "П-03", "П-01"]),
+])
+def test_shared_webinar_requires_every_listed_group_once(title, codes):
+    lessons = [assessment(code) for code in codes]
+    items = [combined(title)]
+    assert {m.lesson_id: str(m.url) for m in yandex.match(lessons, items)} == {item.id: JOIN for item in lessons}
+    assert not yandex.match(lessons[:-1], items)
+    assert not yandex.match([*lessons, assessment("АТ-99")], items)
+    assert not yandex.match([*lessons[:-1], assessment(codes[0])], items)
+    assert not yandex.match([*lessons[:-1], lesson()], items)
+
+
+@pytest.mark.parametrize("title", [
+    "Группа АТ-15 и АТ-16", "Группы АТ-11 и АТ-120", "Группы АТ-11 и АТ-11",
+    "Группы АТ-11 и АТ-12 и неизвестная", "Группы АТ-11 и АТ-12, АТ-13",
+    "Группы 24.11 и 24.12", "Группы АТ-11 и АТ-12. Группа АТ-13", "Группы АТ-11/АТ-12",
+])
+def test_shared_mismatch_cannot_fall_back_to_single_lesson(title):
+    first, second = assessment("АТ-11"), assessment("АТ-12")
+    assert not yandex.match([first, second], [combined(title)])
+    assert not yandex.match([first], [combined(title)])
+
+
+def test_shared_webinar_cycle_codes_must_agree_with_lesson_names():
+    first, second = lesson(), lesson()
+    for item, code in [(first, "ат–11"), (second, "АТ-12")]:
+        item.cycle_realization = CycleRealization(id=uuid.uuid4(), name="Зачёт", code=f"МА {code}")
+    assert len(yandex.match([first, second], [combined()])) == 2
+    first.name = "Зачёт АТ-12"
+    assert not yandex.match([first, second], [combined()])
+
+
+def test_shared_webinar_rejects_competing_events_times_and_unknown_groups():
+    first, second = assessment("АТ-11"), assessment("АТ-12")
+    for other in (combined(), combined(url=None), webinar(OTHER), webinar(None)):
+        assert not yandex.match([first, second], [combined(), other])
+    assert not yandex.match([first, second], [combined(url=None)])
+    assert not yandex.match([first, second], [combined("Отмена. Группы АТ-11 и АТ-12")])
+    second.end_time -= timedelta(minutes=5)
+    assert not yandex.match([first, second], [combined()])
+    second.end_time = first.end_time
+    second.teacher_full_name = "Петров Пётр"
+    assert not yandex.match([first, second], [combined()])
+    second.teacher_full_name = first.teacher_full_name
+    second.course_name = "Математика II"
+    assert not yandex.match([first, second], [combined()])
+    second.course_name = first.course_name
+    second.id = first.id
+    assert not yandex.match([first, second], [combined()])
+
+
+def test_separately_named_practice_and_consultation_require_order_and_full_coverage():
+    items = [webinar(name="Математика. Группа П-19. Консультация. Группа К-19. Иван Петров")]
+    first, second = assessment("П-19"), assessment("К-19", "19:20")
+    assert {m.lesson_id for m in yandex.match([second, first], items)} == {first.id, second.id}
+    assert not yandex.match([first], items)
+    assert not yandex.match([first, assessment("К-19")], items)
+    assert not yandex.match([assessment("К-19"), assessment("П-19", "19:20")], items)
+    assert not yandex.match([first, second], [*items, webinar(None, end="17:10")])
+
+
+async def test_shared_import_preserves_manual_link_and_explicit_deletion(fake_redis_pool, monkeypatch):
+    pool = fake_redis_pool
+    first, second = assessment("АТ-11"), assessment("АТ-12")
+    monkeypatch.setattr(mts.settings, "yandex_layers", {2025: 123})
+    monkeypatch.setattr(yandex, "fetch_webinars", AsyncMock(return_value=[combined()]))
+    monkeypatch.setattr(yandex, "fetch_lessons", AsyncMock(return_value=[first, second]))
+    await mts.save_link(pool, first.id, OTHER, "Курс вручную")
+    assert await sync.sync_once(pool, TODAY) == 1
+    assert await mts.get_links(pool, [first.id, second.id]) == {str(first.id): OTHER, str(second.id): JOIN}
+    assert await mts.get_course(pool, first.id) == "Курс вручную"
+    await mts.delete_link(pool, second.id)
+    assert await sync.sync_once(pool, TODAY) == 0
+    assert await mts.get_links(pool, [first.id, second.id]) == {str(first.id): OTHER}
 
 
 @pytest.mark.parametrize(("course", "title"), [

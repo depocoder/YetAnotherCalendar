@@ -51,7 +51,13 @@ It accepts a single MTS Link join URL from an event description when the time, c
 The matcher recognizes abbreviated English classes, workshop titles and omitted semester numbers
 for specific courses. Assessments without a course record require the entire assessment title
 and teacher surname. Cancellations are excluded.
-Consecutive lessons can share a meeting. Conflicting matches, parallel groups and missing links are skipped.
+Consecutive lessons can share a meeting. Parallel lessons can share one only when the widget
+explicitly lists all groups and their full codes exactly match the Modeus lessons, one per group.
+The course, teacher and both time boundaries must agree. Group codes come from the lesson title
+and cycle code. The matcher never translates a group number between naming systems.
+If the widget names a practice and a consultation separately, the lessons must follow the listed
+order without overlap and span the webinar. An incomplete list, a duplicate group, a competing
+event or a missing link prevents the shared import. Manual links stay protected for each lesson.
 
 Only automatic links can be refreshed by the worker. Existing links and tutor edits take precedence.
 Deleting a webinar in the tutor panel suppresses reimport for the normal link lifetime (14 days by default).

@@ -1,8 +1,11 @@
 """Read public Yandex calendars and match MTS webinars to Modeus lessons."""
 import json
 import re
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
+from functools import cached_property
+from itertools import pairwise
 from typing import cast
 from zoneinfo import ZoneInfo
 
@@ -17,6 +20,8 @@ MOSCOW = ZoneInfo("Europe/Moscow")
 _ORIGIN = "https://calendar.360.yandex.ru"
 _JOIN = re.compile(r"https://my\.mts-link\.ru/j/[0-9]+/[0-9]+(?:/session/[0-9]+)?")
 _CANCELLED = re.compile(r"\b(?:отмена|отменен[аоы]?)\b")
+_GROUP = re.compile(r"(?<!\w)(?:[0-9]{2}\.[0-9]{2,3}|(?:ат|п|лб|к)-[0-9]{2,3})(?!\w|\.\d|-\w)")
+_GROUP_LABEL = re.compile(r"\b(?:группа|группы)\b")
 
 
 @dataclass(frozen=True)
@@ -25,6 +30,11 @@ class Webinar:
     end: datetime
     title: str
     url: str | None
+
+    @cached_property
+    def words(self) -> str:
+        # Keep the original title for group codes, where dots and hyphens matter.
+        return _words(self.title)
 
 
 def _words(text: str) -> str:
@@ -70,7 +80,7 @@ async def fetch_webinars(layer: int, first: date, last: date) -> list[Webinar]:
         # A second event without a link is still a competing match for the same lesson.
         result.append(Webinar(
             _moscow_time(event["startTs"]), _moscow_time(event["endTs"]),
-            _words(event["name"]), urls.pop() if len(urls) == 1 else None,
+            event["name"], urls.pop() if len(urls) == 1 else None,
         ))
     return result
 
@@ -130,26 +140,100 @@ def _candidates(lesson: FullEvent, webinars: list[Webinar]) -> list[Webinar]:
     return [
         item for item in webinars
         if item.start <= lesson.start_time < lesson.end_time <= item.end + timedelta(minutes=5)
-        and not _CANCELLED.search(item.title)
-        and course.search(item.title)
-        and f" {surname} " in f" {item.title} "
+        and not _CANCELLED.search(item.words)
+        and course.search(item.words)
+        and f" {surname} " in f" {item.words} "
     ]
 
 
+def _group_text(text: str) -> str:
+    return re.sub(r"[\u2010-\u2014]", "-", text.casefold())
+
+
+def _listed_groups(title: str) -> list[str] | None:
+    """None means an ordinary event. An empty list blocks an unclear group list."""
+    text = _group_text(title)
+    labels = list(_GROUP_LABEL.finditer(text))
+    codes = _GROUP.findall(text)
+    if not labels:
+        return None if len(codes) < 2 else []
+    # The widget also uses singular "Группа" for multiple groups. Parse the entire
+    # clause so a malformed third code cannot silently turn into a two-group match.
+    clauses = [re.split(r"\.(?=\s|$)", text[m.end():].strip(), maxsplit=1)[0] for m in labels]
+    if len(clauses) == 1:
+        if labels[0].group() == "группа" and len(codes) < 2 and not re.search(r"[,/;+&]|\bи\b", clauses[0]):
+            return None
+        parts = re.split(r"\s*,\s*|\s+и\s+", clauses[0])
+    else:
+        parts = clauses
+    if len(codes) < 2 or len(set(codes)) != len(codes) or parts != codes:
+        return []
+    return codes
+
+
+def _lesson_group(lesson: FullEvent) -> str | None:
+    cycle = lesson.cycle_realization
+    code = cycle if isinstance(cycle, str) else cycle.code
+    groups = set(_GROUP.findall(_group_text(f"{lesson.name} {code}")))
+    return groups.pop() if len(groups) == 1 else None
+
+
+def _complete_group_match(item: Webinar, groups: list[str], lessons: list[FullEvent]) -> bool:
+    """Require one distinct Modeus lesson per listed group, with no extra candidates."""
+    if (
+        not groups or len(lessons) != len(groups)
+        or len({lesson.id for lesson in lessons}) != len(groups)
+        or len({lesson.course_name for lesson in lessons}) != 1
+        or lessons[0].course_name == "unknown"
+        or len({lesson.teacher_full_name for lesson in lessons}) != 1
+    ):
+        return False
+    if len(_GROUP_LABEL.findall(_group_text(item.title))) == 1:
+        return (
+            all(lesson.start_time == item.start and lesson.end_time == item.end for lesson in lessons)
+            and {_lesson_group(lesson) for lesson in lessons} == set(groups)
+        )
+    # Separate labels can describe a practice followed by a consultation. Keep
+    # sharing only for non-overlapping lessons in the stated order, never in parallel.
+    ordered = sorted(lessons, key=lambda lesson: lesson.start_time)
+    return (
+        ordered[0].start_time == item.start and ordered[-1].end_time == item.end
+        and all(a.end_time <= b.start_time for a, b in pairwise(ordered))
+        and [_lesson_group(lesson) for lesson in ordered] == groups
+    )
+
+
 def match(lessons: list[FullEvent], webinars: list[Webinar]) -> list[MtsLinkBody]:
-    """Allow consecutive pairs to share one meeting, but never guess between parallel groups."""
-    matches = [(lesson, _candidates(lesson, webinars)) for lesson in lessons]
+    """Share a meeting only across consecutive lessons or an exact list of parallel groups."""
+    by_webinar: dict[Webinar, list[FullEvent]] = defaultdict(list)
+    ambiguous = set()
+    for lesson in lessons:
+        hits = _candidates(lesson, webinars)
+        if len(hits) > 1:
+            ambiguous.add(lesson.id)
+        for item in hits:
+            by_webinar[item].append(lesson)
+
     result = []
-    for lesson, hits in matches:
-        if len(hits) != 1 or not hits[0].url:
+    for item, candidates in by_webinar.items():
+        if not item.url:
             continue
-        if any(
-            other.id != lesson.id and other.start_time < lesson.end_time and lesson.start_time < other.end_time
-            and hits[0] in candidates for other, candidates in matches
+        groups = _listed_groups(item.title)
+        if groups is not None and (
+            any(lesson.id in ambiguous for lesson in candidates)
+            or not _complete_group_match(item, groups, candidates)
         ):
             continue
-        result.append(MtsLinkBody.model_validate({
-            "lessonId": lesson.id, "url": hits[0].url,
-            "course": lesson.course_name if lesson.course_name != "unknown" else None,
-        }))
+        for lesson in candidates:
+            if lesson.id in ambiguous:
+                continue
+            if groups is None and any(
+                other.id != lesson.id and other.start_time < lesson.end_time and lesson.start_time < other.end_time
+                for other in candidates
+            ):
+                continue
+            result.append(MtsLinkBody.model_validate({
+                "lessonId": lesson.id, "url": item.url,
+                "course": lesson.course_name if lesson.course_name != "unknown" else None,
+            }))
     return result
