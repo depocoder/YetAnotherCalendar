@@ -47,14 +47,24 @@ The tutor-only `GET` and `PUT /api/mts/yandex-calendars` endpoints read and repl
 The API starts the task at startup. A shared Redis key allows one worker to run every 15 minutes.
 Each run checks today and the next six days in Moscow for the default Modeus IT profile (09.03.02).
 The worker reads public widget data without a Yandex account and uses the existing Modeus donor account.
-It accepts a single MTS Link join URL from an event description when the time, course and teacher match.
+It accepts a single MTS Link join URL from an event description. It checks the time, course
+and all Modeus attendees with the teacher role, regardless of their order. A bare Java backend
+title without a teacher requires an exact subject, compatible group, exact start and end times,
+a unique webinar URL and a unique external ID equal to the lesson UUID.
+English matches check full teacher names, levels and class numbers. When several teachers
+are assigned, a single unambiguous full name can confirm an otherwise verified lesson.
+Consecutive English and Java lessons also need the same course, team, cycle and named teacher,
+and must span the meeting. A conflicting event can block the import even without a link.
 The matcher recognizes abbreviated English classes, workshop titles and omitted semester numbers
 for specific courses. Assessments without a course record require the entire assessment title
 and teacher surname. Cancellations are excluded.
 Consecutive lessons can share a meeting. Parallel lessons can share one only when the widget
 explicitly lists all groups and their full codes exactly match the Modeus lessons, one per group.
-The course, teacher and both time boundaries must agree. Group codes come from the lesson title
-and cycle code. The matcher never translates a group number between naming systems.
+The course, teacher and both time boundaries must agree. When the actual lesson teams differ
+from the cycle codes (as in philosophy assessments), the entire list must match those teams.
+This also requires a common teacher by full name and person ID, a unique external ID for one
+of the lessons, a unique link and no conflicting group in the lesson title. Codes from
+different numbering systems cannot be mixed to complete a list.
 If the widget names a practice and a consultation separately, the lessons must follow the listed
 order without overlap and span the webinar. An incomplete list, a duplicate group, a competing
 event or a missing link prevents the shared import. Manual links stay protected for each lesson.
