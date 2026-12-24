@@ -1,6 +1,7 @@
 import datetime
 import typing
 import uuid
+from collections import defaultdict
 from typing import Self, Annotated
 
 import jwt
@@ -179,6 +180,7 @@ class Href(BaseModel):
 class EventLinks(BaseModel):
     course_unit_realization: Href | None = Field(alias="course-unit-realization", default=None)
     cycle_realization: Href | None = Field(alias="cycle-realization", default=None)
+    lesson_team: Href | None = Field(alias="lesson-realization-team", default=None)
 
 
 class EventWithLinks(Event):
@@ -193,6 +195,7 @@ class AttenderLink(BaseModel):
 
 class Attender(BaseModel):
     links: AttenderLink = Field(alias="_links")
+    role_name: str | None = Field(alias="roleName", default=None)
 
 
 class ShortPerson(BaseModel):
@@ -201,6 +204,11 @@ class ShortPerson(BaseModel):
 
 
 class Course(BaseModel):
+    id: uuid.UUID
+    name: str
+
+
+class LessonTeam(BaseModel):
     id: uuid.UUID
     name: str
 
@@ -218,6 +226,7 @@ class CalendarEmbedded(BaseModel):
     people: list[ShortPerson] = Field(alias="persons", default=[])
     courses: list[Course] | None = Field(alias="course-unit-realizations", default=[])
     cycle_realizations: list[CycleRealization] = Field(alias="cycle-realizations", default=[])
+    lesson_teams: list[LessonTeam] | None = Field(alias="lesson-realization-teams", default=None)
 
 
 class FullEvent(Event, Location):
@@ -225,6 +234,10 @@ class FullEvent(Event, Location):
     course_name: str
     cycle_realization: CycleRealization | str
     teacher_profile: utmn_schema.Teacher | None = Field(default=None)
+    # Internal matching data. Do not expose the roster or change the calendar response.
+    instructors: tuple[ShortPerson, ...] | None = Field(default=None, exclude=True, repr=False)
+    lesson_team: LessonTeam | None = Field(default=None, exclude=True, repr=False)
+    course_id: uuid.UUID | None = Field(default=None, exclude=True)
 
     @computed_field  # type: ignore
     @property
@@ -247,7 +260,21 @@ class ModeusCalendar(BaseModel):
         courses = {course.id: course for course in self.embedded.courses} if self.embedded.courses else {}
         cycle_realizations = {cycle_realization.id: cycle_realization for cycle_realization in
                               self.embedded.cycle_realizations}
-        teachers_with_events = {teacher.links.event.id: teacher.links for teacher in self.embedded.attendees}
+        teams = {team.id: team for team in self.embedded.lesson_teams or []}
+        instructors: dict[uuid.UUID, dict[uuid.UUID, ShortPerson]] = defaultdict(dict)
+        legacy_teachers: dict[uuid.UUID, ShortPerson] = {}
+        incomplete = set()
+        for attendee in self.embedded.attendees:
+            event_id = attendee.links.event.id
+            person = teachers.get(attendee.links.person.id)
+            if (attendee.role_name or "").strip().casefold() == "преподаватель":
+                if person and person.full_name.strip():
+                    instructors[event_id][person.id] = person
+                else:
+                    incomplete.add(event_id)
+            elif attendee.role_name is None and person:
+                # Older responses without roles only support the display name.
+                legacy_teachers[event_id] = person
         full_events = []
         for event in self.embedded.events:
             course_id = event.links.course_unit_realization.id if event.links.course_unit_realization else None
@@ -258,15 +285,15 @@ class ModeusCalendar(BaseModel):
             cycle_realization: CycleRealization | str = 'unknown'
             course_name = 'unknown'
 
-            try:
-                cycle_realization = cycle_realizations[cycle_id] if cycle_id else cycle_realization
-                course_name = courses[course_id].name if course_id else 'unknown'
-                teacher_event = teachers_with_events[event.id]
-                teacher = teachers[teacher_event.person.id]
+            roster = tuple(instructors[event.id].values())
+            if cycle_id:
+                cycle_realization = cycle_realizations.get(cycle_id, cycle_realization)
+            if course_id and course_id in courses:
+                course_name = courses[course_id].name
+            teacher = roster[-1] if roster else legacy_teachers.get(event.id)
+            if teacher:
                 teacher_full_name = teacher.full_name
-                teacher_profile = teachers_profiles[teacher_full_name] if teachers_profiles else None
-            except KeyError:
-                ...
+                teacher_profile = teachers_profiles.get(teacher_full_name) if teachers_profiles else None
             location = locations[event.id]
             if skip_lxp and location.is_lxp:
                 continue
@@ -277,6 +304,8 @@ class ModeusCalendar(BaseModel):
             full_events.append(FullEvent(**{
                 "teacher_full_name": teacher_full_name, "course_name": course_name,
                 "cycle_realization": cycle_realization,
+                "instructors": () if event.id in incomplete else roster, "course_id": course_id,
+                "lesson_team": teams.get(event.links.lesson_team.id) if event.links.lesson_team else None,
                 "teacher_profile": teacher_profile,
                 **event.model_dump(by_alias=True), **location.model_dump(by_alias=True),
             }))

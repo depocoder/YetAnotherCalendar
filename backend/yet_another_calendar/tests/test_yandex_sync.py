@@ -79,7 +79,7 @@ async def test_tutor_only_sources_and_disable_all(client, fake_redis_pool, monke
 async def test_widget_session_and_link_filter(monkeypatch):
     event = {
         "isAllDay": False, "layerId": 123, "timezone": "Europe/Moscow",
-        "name": "🔺 Математика. Группы 24.01 и 24.02. Петров",
+        "name": "🔺 Математика. Группы 24.01 и 24.02. Петров", "externalId": str(uuid.uuid4()),
         "startTs": "2026-12-23T12:40:00+00:00", "endTs": "2026-12-23T18:50:00", "description": JOIN,
     }
     data = {"data": {"events": [
@@ -108,6 +108,7 @@ async def test_widget_session_and_link_filter(monkeypatch):
     items = await yandex.fetch_webinars(123, TODAY, TODAY + timedelta(days=6))
     assert items[0].start.hour == 15
     assert items[0].title == event["name"]
+    assert items[0].external_id == event["externalId"]
     assert [item.url for item in items] == [JOIN, OTHER, None, None, None, None]
     data.update(error={"name": "validate"})
     with pytest.raises(ValueError, match="rejected"):
